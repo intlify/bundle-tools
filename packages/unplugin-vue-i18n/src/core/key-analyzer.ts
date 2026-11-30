@@ -17,35 +17,26 @@ export interface KeyExtractionResult {
 
 /**
  * Extract i18n keys from script source using AST analysis.
- * Uses @typescript-eslint/typescript-estree (same dependency as directive.ts).
  */
 export async function extractKeysFromScript(source: string): Promise<KeyExtractionResult> {
   const keys: string[] = []
   let hasDynamic = false
 
-  let tsEstree: typeof import('@typescript-eslint/typescript-estree')
   try {
-    tsEstree = await import('@typescript-eslint/typescript-estree')
-  } catch {
-    // If typescript-estree is not available, fall back to regex
-    return extractKeysFromScriptRegex(source)
-  }
-
-  try {
-    const ast = tsEstree.parse(source, {
-      range: true,
-      jsx: true,
-      allowInvalidAST: true,
-      suppressDeprecatedPropertyWarnings: true
+    const { babelParse, walk } = await import('vue/compiler-sfc')
+    const ast = babelParse(source, {
+      sourceType: 'module',
+      plugins: ['estree', 'typescript', 'jsx'],
+      errorRecovery: true
     })
 
-    tsEstree.simpleTraverse(ast, {
-      enter(node) {
-        if (node.type !== tsEstree.AST_NODE_TYPES.CallExpression) {
+    walk(ast.program as any, {
+      enter(node: any) {
+        if (node.type !== 'CallExpression') {
           return
         }
 
-        const calleeName = getCalleeName(node, tsEstree.AST_NODE_TYPES)
+        const calleeName = getCalleeName(node)
         if (!calleeName || !I18N_FUNCTIONS.has(calleeName)) {
           return
         }
@@ -55,13 +46,10 @@ export async function extractKeysFromScript(source: string): Promise<KeyExtracti
           return
         }
 
-        if (
-          firstArg.type === tsEstree.AST_NODE_TYPES.Literal &&
-          typeof firstArg.value === 'string'
-        ) {
+        if (firstArg.type === 'Literal' && typeof firstArg.value === 'string') {
           keys.push(firstArg.value)
         } else if (
-          firstArg.type === tsEstree.AST_NODE_TYPES.TemplateLiteral &&
+          firstArg.type === 'TemplateLiteral' &&
           firstArg.expressions.length === 0 &&
           firstArg.quasis.length === 1
         ) {
@@ -82,22 +70,16 @@ export async function extractKeysFromScript(source: string): Promise<KeyExtracti
   return { keys, hasDynamic }
 }
 
-function getCalleeName(
-  node: { callee: any },
-  AST_NODE_TYPES: typeof import('@typescript-eslint/typescript-estree').AST_NODE_TYPES
-): string | null {
+function getCalleeName(node: { callee: any }): string | null {
   const callee = node.callee
 
   // Direct call: t('key')
-  if (callee.type === AST_NODE_TYPES.Identifier) {
+  if (callee.type === 'Identifier') {
     return callee.name
   }
 
   // Member expression: i18n.t('key'), this.$t('key')
-  if (
-    callee.type === AST_NODE_TYPES.MemberExpression &&
-    callee.property.type === AST_NODE_TYPES.Identifier
-  ) {
+  if (callee.type === 'MemberExpression' && callee.property.type === 'Identifier') {
     return callee.property.name
   }
 

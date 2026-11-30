@@ -1,34 +1,22 @@
 import { isBoolean } from '@intlify/shared'
 import { transformVTDirective } from '@intlify/vue-i18n-extensions'
 import { analyze as analyzeScope } from '@typescript-eslint/scope-manager'
-import type { AST_NODE_TYPES, parse, simpleTraverse } from '@typescript-eslint/typescript-estree'
 import createDebug from 'debug'
 import path from 'node:path'
+import { babelParse, walk } from 'vue/compiler-sfc'
 import { checkVuePlugin, getVitePlugin, normalizePath, resolveNamespace } from '../utils'
 import { getDescriptor, getVuePluginOptions, parseVueRequest } from '../vue'
 
 import type { TranslationSignatureResolver } from '@intlify/vue-i18n-extensions'
 import type { Scope } from '@typescript-eslint/scope-manager'
-import type {
-  ParserServicesWithTypeInformation,
-  TSESTree
-} from '@typescript-eslint/typescript-estree'
+import type { TSESTree } from '@typescript-eslint/types'
 import type { RollupPlugin, UnpluginOptions } from 'unplugin'
 import type { TranslationDirectiveResolveIndetifier, VuePluginResolvedOptions } from '../vue'
 import type { ResolvedOptions } from './options'
 
-type Node = Parameters<ParserServicesWithTypeInformation['getSymbolAtLocation']>[0]
+type Node = TSESTree.Node
 
 const debug = createDebug(resolveNamespace('directive'))
-const tsEstree = {
-  parse: undefined!,
-  simpleTraverse: undefined!,
-  AST_NODE_TYPES: undefined!
-} as {
-  parse: typeof parse
-  simpleTraverse: typeof simpleTraverse
-  AST_NODE_TYPES: typeof AST_NODE_TYPES
-}
 export function directivePlugin({
   optimizeTranslationDirective,
   translationIdentifiers
@@ -42,14 +30,7 @@ export function directivePlugin({
     name: resolveNamespace('directive'),
     enforce: 'pre',
     vite: {
-      async config(config) {
-        await import('@typescript-eslint/typescript-estree').then(r => {
-          tsEstree.parse = r.parse
-          tsEstree.simpleTraverse = r.simpleTraverse
-          tsEstree.AST_NODE_TYPES = r.AST_NODE_TYPES
-          return
-        })
-
+      config(config) {
         // @ts-expect-error -- TODO
         vuePlugin = getVitePlugin(config, 'vite:vue')
         if (!checkVuePlugin(vuePlugin!)) {
@@ -157,9 +138,14 @@ function analyzeIdentifiers(
     return
   }
 
-  const ast = tsEstree.parse(source, { range: true })
-  tsEstree.simpleTraverse(ast, {
-    enter(node, parent) {
+  const ast = babelParse(source, {
+    sourceType: 'module',
+    plugins: ['estree', 'typescript'],
+    ranges: true
+  }).program as unknown as TSESTree.Program
+  walk(ast as any, {
+    // set on leave, an enumerable `parent` on a node still being walked would be walked as a child
+    leave(node: any, parent: any) {
       if (parent) {
         node.parent = parent
       }
@@ -209,7 +195,7 @@ function getImportLocalName(scope: Scope, source: string, imported: string): str
 function getImportDeclaration(scope: Scope, source: string) {
   const program = scope.block as TSESTree.Program
   const importDecl = program.body.find(
-    node => node.type === tsEstree.AST_NODE_TYPES.ImportDeclaration && node.source.value === source
+    node => node.type === 'ImportDeclaration' && node.source.value === source
   )
   return importDecl ? (importDecl as TSESTree.ImportDeclaration) : null
 }
@@ -280,7 +266,7 @@ function getCallExpressionAndReturnStatement(
   }
 
   const callExpressionRef = variable.references.find(ref => {
-    return ref.identifier.parent?.type === tsEstree.AST_NODE_TYPES.CallExpression
+    return ref.identifier.parent?.type === 'CallExpression'
   })
   if (callExpressionRef == null) {
     return EMPTY_NODE_RETURN
@@ -289,13 +275,13 @@ function getCallExpressionAndReturnStatement(
   let returnStatement: TSESTree.ReturnStatement | null = null
   if (
     callExpressionRef.from.type === 'function' &&
-    callExpressionRef.from.block.type === tsEstree.AST_NODE_TYPES.FunctionExpression &&
-    callExpressionRef.from.block.parent.type === tsEstree.AST_NODE_TYPES.Property &&
-    callExpressionRef.from.block.parent.key.type === tsEstree.AST_NODE_TYPES.Identifier &&
+    callExpressionRef.from.block.type === 'FunctionExpression' &&
+    callExpressionRef.from.block.parent.type === 'Property' &&
+    callExpressionRef.from.block.parent.key.type === 'Identifier' &&
     callExpressionRef.from.block.parent.key.name === 'setup'
   ) {
     returnStatement = callExpressionRef.from.block.body.body.find((statement: Node) => {
-      return statement.type === tsEstree.AST_NODE_TYPES.ReturnStatement
+      return statement.type === 'ReturnStatement'
     }) as TSESTree.ReturnStatement | null
   }
 
@@ -306,7 +292,7 @@ function getCallExpressionAndReturnStatement(
 }
 
 function getVariableDeclarationIdFrom(node: TSESTree.CallExpression) {
-  if (node.parent?.type !== tsEstree.AST_NODE_TYPES.VariableDeclarator) {
+  if (node.parent?.type !== 'VariableDeclarator') {
     return null
   }
   return node.parent.id as TSESTree.Identifier | TSESTree.ObjectPattern
@@ -318,7 +304,7 @@ type VariableIdPair = {
 }
 
 function parseVariableId(node: TSESTree.Identifier | TSESTree.ObjectPattern): VariableIdPair[] {
-  if (node.type === tsEstree.AST_NODE_TYPES.Identifier) {
+  if (node.type === 'Identifier') {
     // Identifier
     // e.g `const i18n = useI18n()`
     // [{ key: 'i18n', value: null }]
@@ -329,14 +315,11 @@ function parseVariableId(node: TSESTree.Identifier | TSESTree.ObjectPattern): Va
     // [{ key: 't', value: 't' }, { key: 'd', value: 'datetime' }]
     const props = node.properties.filter(
       // ignore RestElement
-      prop => prop.type === tsEstree.AST_NODE_TYPES.Property
+      prop => prop.type === 'Property'
     ) as TSESTree.Property[]
     const pairs = [] as { key: string | null; value: string | null }[]
     for (const prop of props) {
-      if (
-        prop?.key.type === tsEstree.AST_NODE_TYPES.Identifier &&
-        prop?.value.type === tsEstree.AST_NODE_TYPES.Identifier
-      ) {
+      if (prop?.key.type === 'Identifier' && prop?.value.type === 'Identifier') {
         pairs.push({ key: prop.key.name, value: prop.value.name })
       }
     }
@@ -350,23 +333,20 @@ function parseReturnStatement(node: TSESTree.ReturnStatement | null): VariableId
     return pairs
   }
 
-  if (node.argument.type === tsEstree.AST_NODE_TYPES.ObjectExpression) {
+  if (node.argument.type === 'ObjectExpression') {
     // ObjectExpression
     for (const prop of node.argument.properties) {
-      if (prop.type === tsEstree.AST_NODE_TYPES.Property) {
-        if (
-          prop.key.type === tsEstree.AST_NODE_TYPES.Identifier &&
-          prop.value.type === tsEstree.AST_NODE_TYPES.Identifier
-        ) {
+      if (prop.type === 'Property') {
+        if (prop.key.type === 'Identifier' && prop.value.type === 'Identifier') {
           // Identifier
           // e.g `return { t, d: datetime }`
           // [{ key: 't', value: 't' }, { key: 'd', value: 'datetime' }]
           pairs.push({ key: prop.key.name, value: prop.value.name })
         } else if (
-          prop.key.type === tsEstree.AST_NODE_TYPES.Identifier &&
-          prop.value.type === tsEstree.AST_NODE_TYPES.MemberExpression &&
-          prop.value.object.type === tsEstree.AST_NODE_TYPES.Identifier &&
-          prop.value.property.type === tsEstree.AST_NODE_TYPES.Identifier
+          prop.key.type === 'Identifier' &&
+          prop.value.type === 'MemberExpression' &&
+          prop.value.object.type === 'Identifier' &&
+          prop.value.property.type === 'Identifier'
         ) {
           // MemberExpression
           // e.g `return { t: i18n.t }`
@@ -379,7 +359,7 @@ function parseReturnStatement(node: TSESTree.ReturnStatement | null): VariableId
       }
     }
     return pairs
-  } else if (node.argument.type === tsEstree.AST_NODE_TYPES.Identifier) {
+  } else if (node.argument.type === 'Identifier') {
     // Identifier
     // e.g `return i18n`
     return pairs

@@ -1,20 +1,20 @@
 import { isBoolean } from '@intlify/shared'
 import { transformVTDirective } from '@intlify/vue-i18n-extensions'
-import { analyze as analyzeScope } from '@typescript-eslint/scope-manager'
 import createDebug from 'debug'
 import path from 'node:path'
-import { babelParse, walk } from 'vue/compiler-sfc'
+import { babelParse } from 'vue/compiler-sfc'
 import { checkVuePlugin, getVitePlugin, normalizePath, resolveNamespace } from '../utils'
 import { getDescriptor, getVuePluginOptions, parseVueRequest } from '../vue'
 
 import type { TranslationSignatureResolver } from '@intlify/vue-i18n-extensions'
-import type { Scope } from '@typescript-eslint/scope-manager'
 import type { TSESTree } from '@typescript-eslint/types'
 import type { RollupPlugin, UnpluginOptions } from 'unplugin'
 import type { TranslationDirectiveResolveIndetifier, VuePluginResolvedOptions } from '../vue'
 import type { ResolvedOptions } from './options'
 
-type Node = TSESTree.Node
+type ParserPlugins = NonNullable<NonNullable<Parameters<typeof babelParse>[1]>['plugins']>
+type AstNode = { type: string; start: number; [key: string]: any }
+type AstScope = { node: AstNode; parent: AstNode | undefined }
 
 const debug = createDebug(resolveNamespace('directive'))
 export function directivePlugin({
@@ -132,7 +132,8 @@ function analyzeIdentifiers(
   { root }: VuePluginResolvedOptions,
   translationIdentifiers: Map<string, TranslationDirectiveResolveIndetifier>
 ) {
-  const source = descriptor.scriptSetup?.content || descriptor.script?.content
+  const script = descriptor.scriptSetup?.content ? descriptor.scriptSetup : descriptor.script
+  const source = script?.content
   debug('getDescriptor content', source)
   if (!source) {
     return
@@ -140,26 +141,17 @@ function analyzeIdentifiers(
 
   const ast = babelParse(source, {
     sourceType: 'module',
-    plugins: ['estree', 'typescript'],
-    ranges: true
+    plugins: resolveParserPlugins(script!.lang),
+    errorRecovery: true,
+    attachComment: false
   }).program as unknown as TSESTree.Program
-  walk(ast as any, {
-    // set on leave, an enumerable `parent` on a node still being walked would be walked as a child
-    leave(node: any, parent: any) {
-      if (parent) {
-        node.parent = parent
-      }
-    }
-  })
-  const scopeManager = analyzeScope(ast, { sourceType: 'module' })
-  const scope = getScope(scopeManager, ast)
 
-  const importLocalName = getImportLocalName(scope, 'vue-i18n', 'useI18n')
+  const importLocalName = getImportLocalName(ast, 'vue-i18n', 'useI18n')
   if (importLocalName == null) {
     return
   }
   debug('importLocalName', importLocalName)
-  const resolvedIdentifier = getVueI18nIdentifier(scope, importLocalName!)
+  const resolvedIdentifier = getVueI18nIdentifier(ast, importLocalName!)
 
   if (resolvedIdentifier) {
     const normalizedFilename = normalizePath(path.relative(root, descriptor.filename))
@@ -168,19 +160,33 @@ function analyzeIdentifiers(
   }
 }
 
-function getScope(manager: ReturnType<typeof analyzeScope>, node: Node): Scope {
-  const scope = manager.acquire(node, true)
-  if (scope) {
-    if (scope.type === 'function-expression-name') {
-      return scope.childScopes[0]
-    }
-    return scope
+/**
+ * Same plugins as `@vue/compiler-sfc` uses to compile the script, a script it can compile is one
+ * we can parse.
+ */
+function resolveParserPlugins(lang: string | null | undefined): ParserPlugins {
+  const plugins: ParserPlugins = ['estree', 'importAttributes']
+  if (lang === 'jsx' || lang === 'tsx') {
+    plugins.push('jsx')
   }
-  return manager.scopes[0]
+  if (lang === 'ts' || lang === 'tsx') {
+    plugins.push(
+      'typescript',
+      'explicitResourceManagement',
+      'decorators-legacy',
+      'decoratorAutoAccessors',
+      'deferredImportEvaluation'
+    )
+  }
+  return plugins
 }
 
-function getImportLocalName(scope: Scope, source: string, imported: string): string | null {
-  const importDecl = getImportDeclaration(scope, source)
+function getImportLocalName(
+  program: TSESTree.Program,
+  source: string,
+  imported: string
+): string | null {
+  const importDecl = getImportDeclaration(program, source)
   if (importDecl) {
     const specifierNode = importDecl.specifiers.find(
       specifierNode =>
@@ -192,22 +198,11 @@ function getImportLocalName(scope: Scope, source: string, imported: string): str
   return null
 }
 
-function getImportDeclaration(scope: Scope, source: string) {
-  const program = scope.block as TSESTree.Program
+function getImportDeclaration(program: TSESTree.Program, source: string) {
   const importDecl = program.body.find(
     node => node.type === 'ImportDeclaration' && node.source.value === source
   )
   return importDecl ? (importDecl as TSESTree.ImportDeclaration) : null
-}
-
-function findVariable(scope: Scope, name: string) {
-  for (let current: Scope | null = scope; current != null; current = current.upper) {
-    const variable = current.set.get(name)
-    if (variable != null) {
-      return variable
-    }
-  }
-  return null
 }
 
 function isImportedIdentifierInImportClause(
@@ -216,20 +211,19 @@ function isImportedIdentifierInImportClause(
   return 'imported' in node
 }
 
-function getVueI18nIdentifier(scope: Scope, local: string) {
-  // Get the CallExpression and ReturnStatement needed for analysis from scope.
-  const { callExpression, returnStatement } = getCallExpressionAndReturnStatement(scope, local)
-
-  // If CallExpression cannot get, `useI18n` will not be called and exit from this function
-  if (callExpression == null) {
-    return null
-  }
+function getVueI18nIdentifier(program: TSESTree.Program, local: string) {
+  // Get the CallExpression and ReturnStatement needed for analysis from the program.
+  const { callExpressionParent, returnStatement } = getCallExpressionAndReturnStatement(
+    program,
+    local
+  )
 
   // Get the AST Nodes from `id` prop on VariableDeclarator
   // e.g. `const { t } = useI18n()`
   //  VariableDeclarator Node: `{ t } = useI18n()`
   //  expeted AST Nodes: `{ t }`
-  const id = getVariableDeclarationIdFrom(callExpression)
+  // If the CallExpression cannot be found, `useI18n` is not called and there is no id either
+  const id = getVariableDeclarationIdFrom(callExpressionParent)
   if (id == null) {
     return null
   }
@@ -246,56 +240,260 @@ function getVueI18nIdentifier(scope: Scope, local: string) {
   return resolveIdentifier(variableIdPairs, returnVariableIdPairs)
 }
 
-const EMPTY_NODE_RETURN = {
-  callExpression: null,
-  returnStatement: null
-} as const
-
 function getCallExpressionAndReturnStatement(
-  scope: Scope,
+  program: TSESTree.Program,
   local: string
-):
-  | {
-      callExpression: TSESTree.CallExpression | null
-      returnStatement: TSESTree.ReturnStatement | null
-    }
-  | typeof EMPTY_NODE_RETURN {
-  const variable = findVariable(scope, local)
-  if (variable == null) {
-    return EMPTY_NODE_RETURN
-  }
-
-  const callExpressionRef = variable.references.find(ref => {
-    return ref.identifier.parent?.type === 'CallExpression'
-  })
-  if (callExpressionRef == null) {
-    return EMPTY_NODE_RETURN
-  }
+): {
+  callExpressionParent: AstNode | undefined
+  returnStatement: TSESTree.ReturnStatement | null
+} {
+  const reference = findCallReference(program as unknown as AstNode, local)
 
   let returnStatement: TSESTree.ReturnStatement | null = null
+  const scope = reference?.scope
   if (
-    callExpressionRef.from.type === 'function' &&
-    callExpressionRef.from.block.type === 'FunctionExpression' &&
-    callExpressionRef.from.block.parent.type === 'Property' &&
-    callExpressionRef.from.block.parent.key.type === 'Identifier' &&
-    callExpressionRef.from.block.parent.key.name === 'setup'
+    scope?.node.type === 'FunctionExpression' &&
+    scope.parent?.type === 'Property' &&
+    scope.parent.key.type === 'Identifier' &&
+    scope.parent.key.name === 'setup'
   ) {
-    returnStatement = callExpressionRef.from.block.body.body.find((statement: Node) => {
+    returnStatement = scope.node.body.body.find((statement: AstNode) => {
       return statement.type === 'ReturnStatement'
     }) as TSESTree.ReturnStatement | null
   }
 
-  return {
-    callExpression: callExpressionRef.identifier.parent as TSESTree.CallExpression,
-    returnStatement
+  return { callExpressionParent: reference?.callExpressionParent, returnStatement }
+}
+
+/**
+ * Find the first identifier in the source that is the callee or an argument of a call and that
+ * refers to the binding `name` of the module scope, with the scope it is in.
+ */
+function findCallReference(
+  program: AstNode,
+  name: string
+): { callExpressionParent: AstNode | undefined; scope: AstScope | undefined } | null {
+  const scopes: AstScope[] = []
+  let shadowed = 0
+
+  function visit(
+    node: AstNode,
+    parent?: AstNode,
+    grandparent?: AstNode
+  ): ReturnType<typeof findCallReference> {
+    if (node.type === 'Identifier') {
+      return node.name === name && parent?.type === 'CallExpression' && shadowed === 0
+        ? { callExpressionParent: grandparent, scope: scopes[scopes.length - 1] }
+        : null
+    }
+
+    const scope = isScope(node, parent)
+    const shadows = scope && declaresInScope(node, name)
+    if (scope) {
+      scopes.push({ node, parent })
+    }
+    if (shadows) {
+      shadowed++
+    }
+    for (const child of getChildren(node)) {
+      const found = visit(child, node, parent)
+      if (found) {
+        return found
+      }
+    }
+    if (shadows) {
+      shadowed--
+    }
+    if (scope) {
+      scopes.pop()
+    }
+    return null
+  }
+
+  // a declaration of the module scope is the binding itself
+  for (const child of getChildren(program)) {
+    const found = visit(child, program)
+    if (found) {
+      return found
+    }
+  }
+  return null
+}
+
+function isNode(value: unknown): value is AstNode {
+  return value != null && typeof (value as AstNode).type === 'string'
+}
+
+/**
+ * The child nodes in source order
+ */
+function getChildren(node: AstNode): AstNode[] {
+  const children: AstNode[] = []
+  for (const key in node) {
+    const value = node[key]
+    if (isNode(value)) {
+      children.push(value)
+    } else if (Array.isArray(value)) {
+      for (const item of value) {
+        if (isNode(item)) {
+          children.push(item)
+        }
+      }
+    }
+  }
+  return children.sort((a, b) => a.start - b.start)
+}
+
+function isFunction(node: AstNode | undefined): boolean {
+  return (
+    node?.type === 'FunctionDeclaration' ||
+    node?.type === 'FunctionExpression' ||
+    node?.type === 'ArrowFunctionExpression'
+  )
+}
+
+function isLexicalFor(node: AstNode): boolean {
+  const declaration = node.type === 'ForStatement' ? node.init : node.left
+  return declaration?.type === 'VariableDeclaration' && declaration.kind !== 'var'
+}
+
+function isScope(node: AstNode, parent: AstNode | undefined): boolean {
+  switch (node.type) {
+    case 'BlockStatement':
+      // the body of a function is not a scope of its own
+      return !isFunction(parent)
+    case 'ForStatement':
+    case 'ForInStatement':
+    case 'ForOfStatement':
+      return isLexicalFor(node)
+    case 'StaticBlock':
+    case 'CatchClause':
+    case 'SwitchStatement':
+    case 'ClassDeclaration':
+    case 'ClassExpression':
+    case 'TSModuleDeclaration':
+    case 'TSEnumDeclaration':
+      return true
+    default:
+      return isFunction(node)
   }
 }
 
-function getVariableDeclarationIdFrom(node: TSESTree.CallExpression) {
-  if (node.parent?.type !== 'VariableDeclarator') {
+/**
+ * Whether the scope of `node` has a binding for `name`, which then shadows the one of the module
+ */
+function declaresInScope(node: AstNode, name: string): boolean {
+  switch (node.type) {
+    case 'BlockStatement':
+    case 'StaticBlock':
+      return declaresInStatements(node.body, name)
+    case 'ForStatement':
+    case 'ForInStatement':
+    case 'ForOfStatement':
+      return declaresInStatements([node.init ?? node.left], name)
+    case 'CatchClause':
+      return declaresInPattern(node.param, name)
+    case 'SwitchStatement':
+      return declaresInStatements(
+        node.cases.flatMap((switchCase: AstNode) => switchCase.consequent),
+        name
+      )
+    case 'ClassDeclaration':
+    case 'ClassExpression':
+      return node.id?.name === name
+    case 'TSModuleDeclaration':
+      return (
+        node.body?.type === 'TSModuleBlock' &&
+        (declaresInStatements(node.body.body, name) || declaresVar(node.body, name))
+      )
+    case 'TSEnumDeclaration':
+      return (node.members ?? node.body.members).some(
+        (member: AstNode) => (member.id.name ?? member.id.value) === name
+      )
+    default:
+      return (
+        (node.type === 'FunctionExpression' && node.id?.name === name) ||
+        node.params.some((param: AstNode) => declaresInPattern(param, name)) ||
+        (node.body?.type === 'BlockStatement' &&
+          (declaresInStatements(node.body.body, name) || declaresVar(node.body, name)))
+      )
+  }
+}
+
+function declaresInPattern(pattern: AstNode | null | undefined, name: string): boolean {
+  switch (pattern?.type) {
+    case 'Identifier':
+      return pattern.name === name
+    case 'ObjectPattern':
+      return pattern.properties.some((property: AstNode) =>
+        declaresInPattern(property.type === 'RestElement' ? property : property.value, name)
+      )
+    case 'ArrayPattern':
+      return pattern.elements.some((element: AstNode | null) => declaresInPattern(element, name))
+    case 'RestElement':
+      return declaresInPattern(pattern.argument, name)
+    case 'AssignmentPattern':
+      return declaresInPattern(pattern.left, name)
+    case 'TSParameterProperty':
+      return declaresInPattern(pattern.parameter, name)
+    default:
+      return false
+  }
+}
+
+/**
+ * Whether one of the statements declares `name`, `var` is left to `declaresVar` as it is hoisted
+ */
+function declaresInStatements(statements: AstNode[], name: string): boolean {
+  return statements.some(statement => {
+    const declaration = statement.type.startsWith('Export')
+      ? (statement.declaration ?? statement)
+      : statement
+    switch (declaration.type) {
+      case 'VariableDeclaration':
+        return (
+          declaration.kind !== 'var' &&
+          declaration.declarations.some((declarator: AstNode) =>
+            declaresInPattern(declarator.id, name)
+          )
+        )
+      case 'FunctionDeclaration':
+      case 'TSDeclareFunction':
+      case 'ClassDeclaration':
+      case 'TSEnumDeclaration':
+      case 'TSModuleDeclaration':
+      case 'TSImportEqualsDeclaration':
+        return declaration.id?.name === name
+      default:
+        return false
+    }
+  })
+}
+
+/**
+ * Whether `name` is declared with `var` anywhere in `node`, up to the next scope it is hoisted to
+ */
+function declaresVar(node: AstNode, name: string): boolean {
+  if (node.type === 'VariableDeclaration') {
+    return (
+      node.kind === 'var' &&
+      node.declarations.some((declarator: AstNode) => declaresInPattern(declarator.id, name))
+    )
+  }
+  return getChildren(node).some(
+    child =>
+      !isFunction(child) &&
+      child.type !== 'StaticBlock' &&
+      child.type !== 'TSModuleDeclaration' &&
+      declaresVar(child, name)
+  )
+}
+
+function getVariableDeclarationIdFrom(parent: AstNode | undefined) {
+  if (parent?.type !== 'VariableDeclarator') {
     return null
   }
-  return node.parent.id as TSESTree.Identifier | TSESTree.ObjectPattern
+  return parent.id as TSESTree.Identifier | TSESTree.ObjectPattern
 }
 
 type VariableIdPair = {

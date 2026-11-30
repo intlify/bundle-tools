@@ -31,7 +31,6 @@
     "@intlify/shared": "catalog:intlify",
     "@intlify/vue-i18n-extensions": "^9.0.0",
     "@rollup/pluginutils": "^5.1.0",
-    "@typescript-eslint/scope-manager": "^8.13.0",
     "debug": "^4.3.3",
     "pathe": "^2.0.3",
     "picocolors": "^1.0.0",

@@ -26,8 +26,18 @@ export async function extractKeysFromScript(source: string): Promise<KeyExtracti
     const { babelParse, walk } = await import('vue/compiler-sfc')
     const ast = babelParse(source, {
       sourceType: 'module',
-      plugins: ['estree', 'typescript', 'jsx'],
-      errorRecovery: true
+      plugins: [
+        'estree',
+        'typescript',
+        'jsx',
+        'importAttributes',
+        'explicitResourceManagement',
+        'decorators-legacy',
+        'decoratorAutoAccessors',
+        'deferredImportEvaluation'
+      ],
+      errorRecovery: true,
+      attachComment: false
     })
 
     walk(ast.program as any, {

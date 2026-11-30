@@ -43,3 +43,4 @@ changelog:
     - title: 🪄 Others
       labels:
         - chore
+        - '*'

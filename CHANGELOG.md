@@ -291,7 +291,7 @@ v11 continues from `@intlify/unplugin-vue-i18n@6.0.8` and `@intlify/bundle-utils
 ### 💥 Breaking Changes
 
 - Node.js 20 or later is required
-- Without the `include` option, every JSON, YAML, JS and TS file is handled as an i18n resource on webpack and rolldown-vite. Set `include` to the paths of your i18n resources, or to `[]` when you only use i18n custom blocks. This was changed back in v11.0.3 (https://github.com/intlify/bundle-tools/pull/531)
+- Without the `include` option the build fails on Vite. Set `include` to the paths of your i18n resources, or to `[]` when you only use i18n custom blocks. This was fixed in v11.0.3 (https://github.com/intlify/bundle-tools/pull/531), since then it can be left unset again
 
 ### 🌟 Features
 

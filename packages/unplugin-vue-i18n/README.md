@@ -724,7 +724,7 @@ If do you will use this option, you need to enable `jitCompilation` option.
 
 ## 📜 Changelog
 
-Details changes for each release are documented in the [CHANGELOG.md](https://github.com/intlify/bundle-tools/blob/main/packages/unplugin-vue-i18n/CHANGELOG.md)
+Details changes for each release are documented in the [CHANGELOG.md](https://github.com/intlify/bundle-tools/blob/main/CHANGELOG.md). The version went from 7.0.0-beta to 12.x to follow the major version of vue-i18n.
 
 ## ©️ License
 

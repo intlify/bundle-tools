@@ -16,19 +16,9 @@ The bundle tools for Vue I18n
 
 ## 🔢 Versioning
 
-Since v11, `@intlify/unplugin-vue-i18n` and `@intlify/bundle-utils` share one version number and are released together. The major version follows the major version of [vue-i18n](https://github.com/intlify/vue-i18n) the packages are made for, which is why the version numbers jump:
+Since v11 the packages share one version number, which follows the major version of [vue-i18n](https://github.com/intlify/vue-i18n). `@intlify/unplugin-vue-i18n` went from 6.x to 11.x and `@intlify/bundle-utils` from 10.x to 11.x, there are no stable versions in between.
 
-| Version      | Made for     | Continues from                                                                   | Branch                                                      | npm dist-tag |
-| ------------ | ------------ | -------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------ |
-| 11.x         | vue-i18n v11 | `@intlify/unplugin-vue-i18n@6.0.8`, `@intlify/bundle-utils@10.0.1`               | [`v11`](https://github.com/intlify/bundle-tools/tree/v11)   | `latest`     |
-| 12.x (alpha) | vue-i18n v12 | `@intlify/unplugin-vue-i18n@7.0.0-beta.2`, `@intlify/bundle-utils@11.0.0-beta.0` | [`main`](https://github.com/intlify/bundle-tools/tree/main) | `next`       |
-
-- There are no stable 7.x to 10.x versions of `@intlify/unplugin-vue-i18n`. Its `7.0.0-beta.x` versions are prereleases of what is now 12.x.
-- `@intlify/bundle-utils@11.0.0-beta.0` is a prerelease of what is now 12.x as well, not of 11.0.0. `11.0.0-beta.3` and later are prereleases of 11.0.0.
-- v11.0.0-beta.1, v11.0.0-beta.2, v11.0.2, v11.0.4, v11.0.5 and v11.0.6 were tagged but not published to npm.
-- The git tag `v7.0.0-beta.1` is an unpublished first attempt at v11, it is unrelated to `@intlify/unplugin-vue-i18n@7.0.0-beta.1` on npm.
-
-Changes are documented in the changelog of each branch: [11.x](https://github.com/intlify/bundle-tools/blob/v11/CHANGELOG.md), [12.x](https://github.com/intlify/bundle-tools/blob/main/CHANGELOG.md). Versions before v11 have a changelog in each package directory.
+Changes are documented in the changelog of [11.x](https://github.com/intlify/bundle-tools/blob/v11/CHANGELOG.md) and [12.x](https://github.com/intlify/bundle-tools/blob/main/CHANGELOG.md).
 
 ## 💪 Contribution
 

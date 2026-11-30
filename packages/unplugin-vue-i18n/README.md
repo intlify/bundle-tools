@@ -789,9 +789,7 @@ If do you will use this option, you need to enable `jitCompilation` option.
 
 ## 📜 Changelog
 
-Details changes for each release are documented in the [CHANGELOG.md](https://github.com/intlify/bundle-tools/blob/v11/CHANGELOG.md). The versions before v11 are documented in [packages/unplugin-vue-i18n/CHANGELOG.md](https://github.com/intlify/bundle-tools/blob/v11/packages/unplugin-vue-i18n/CHANGELOG.md).
-
-The version number went from 6.x to 11.x to follow the major version of vue-i18n, see [Versioning](https://github.com/intlify/bundle-tools/tree/v11#-versioning).
+Details changes for each release are documented in the [CHANGELOG.md](https://github.com/intlify/bundle-tools/blob/v11/CHANGELOG.md). The version went from 6.x to 11.x to follow the major version of vue-i18n.
 
 ## ©️ License
 

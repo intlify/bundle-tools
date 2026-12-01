@@ -82,6 +82,25 @@ describe('extractKeysFromScript', () => {
     expect(keys).toContain('key2')
   })
 
+  test('analyzes TypeScript with decorators', async () => {
+    const { keys, hasDynamic } = await extractKeysFromScript(`
+      enum Size { Small, Large }
+      function identity<T>(value: T): T { return value }
+
+      @Component({ name: 'Decorated' })
+      export default class Decorated extends Vue {
+        @Prop() readonly size!: Size
+        accessor count = 0
+
+        label(key: string) {
+          return this.$t('decorated') + this.$t(identity(key))
+        }
+      }
+    `)
+    expect(keys).toEqual(['decorated'])
+    expect(hasDynamic).toBe(true)
+  })
+
   test('handles empty script', async () => {
     const { keys, hasDynamic } = await extractKeysFromScript('')
     expect(keys).toEqual([])

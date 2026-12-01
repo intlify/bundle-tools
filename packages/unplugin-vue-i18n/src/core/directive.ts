@@ -1,4 +1,4 @@
-import { isBoolean } from '@intlify/shared'
+import { hasOwn, isBoolean } from '@intlify/shared'
 import { transformVTDirective } from '@intlify/vue-i18n-extensions'
 import createDebug from 'debug'
 import path from 'node:path'
@@ -106,6 +106,11 @@ function resolveVueOptions(
     if (resolveIdentifier == null) {
       return undefined
     }
+    // the template of `<script setup>` sees only the bindings of the script, anything else would
+    // throw a ReferenceError when rendering in production, and warn in development
+    if (resolveIdentifier.scriptSetup && !hasOwn(context.bindingMetadata, resolveIdentifier.key)) {
+      return undefined
+    }
 
     if (resolveIdentifier.type === 'identifier') {
       return baseResolver(context, resolveIdentifier.key)
@@ -156,7 +161,10 @@ function analyzeIdentifiers(
   if (resolvedIdentifier) {
     const normalizedFilename = normalizePath(path.relative(root, descriptor.filename))
     debug('set vue-i18n resolved identifier: ', resolvedIdentifier)
-    translationIdentifiers.set(normalizedFilename, resolvedIdentifier)
+    translationIdentifiers.set(normalizedFilename, {
+      ...resolvedIdentifier,
+      scriptSetup: script === descriptor.scriptSetup
+    })
   }
 }
 

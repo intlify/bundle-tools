@@ -81,6 +81,33 @@ exports[`translation directive > script-setup-local-option 1`] = `
 }"
 `;
 
+exports[`translation directive > script-setup-nested-call 1`] = `
+"function _sfc_render(_ctx, _cache, $props, $setup, $data, $options) {
+  return openBlock(), createElementBlock(
+    Fragment,
+    null,
+    [
+      createBaseVNode(
+        "h1",
+        null,
+        toDisplayString$1(_ctx.$t("hello", {}, {})),
+        1
+        /* TEXT */
+      ),
+      createBaseVNode(
+        "p",
+        null,
+        toDisplayString$1($setup.title),
+        1
+        /* TEXT */
+      )
+    ],
+    64
+    /* STABLE_FRAGMENT */
+  );
+}"
+`;
+
 exports[`translation directive > script-setup-no-option 1`] = `
 "function _sfc_render(_ctx, _cache, $props, $setup, $data, $options) {
   return openBlock(), createElementBlock(

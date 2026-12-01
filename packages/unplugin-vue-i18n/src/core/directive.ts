@@ -385,8 +385,9 @@ function isScope(node: AstNode, parent: AstNode | undefined): boolean {
 function declaresInScope(node: AstNode, name: string): boolean {
   switch (node.type) {
     case 'BlockStatement':
-    case 'StaticBlock':
       return declaresInStatements(node.body, name)
+    case 'StaticBlock':
+      return declaresInStatements(node.body, name) || declaresVar(node, name)
     case 'ForStatement':
     case 'ForInStatement':
     case 'ForOfStatement':

@@ -51,11 +51,11 @@ importers:
   .:
     devDependencies:
       '@eslint/markdown':
-        specifier: ^8.0.1
-        version: 8.0.1(supports-color@8.1.1)
+        specifier: ^9.0.0
+        version: 9.0.0(supports-color@8.1.1)
       '@kazupon/eslint-config':
         specifier: ^0.45.0
-        version: 0.45.0(ccdba24ce9a151e5e584540dd763b213)
+        version: 0.45.0(abd262588bfc7789e03b60cdfd30b42b)
       '@kazupon/prettier-config':
         specifier: ^0.2.0
         version: 0.2.0
@@ -85,7 +85,7 @@ importers:
         version: 3.1.2(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))
       eslint-plugin-markdown-preferences:
         specifier: ^0.44.0
-        version: 0.44.0(@eslint/markdown@8.0.1(supports-color@8.1.1))(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)
+        version: 0.44.0(@eslint/markdown@9.0.0(supports-color@8.1.1))(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)
       eslint-plugin-promise:
         specifier: ^7.3.0
         version: 7.3.0(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))
@@ -707,8 +707,8 @@ packages:
     resolution: {integrity: sha512-nE7DEIchvtiFTwBw4Lfbu59PG+kCofhjsKaCWzxTpt4lfRjRMqG6uMBzKXuEcyXhOHoUp9riAm7/aWYGhXZ9cw==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
 
-  '@eslint/markdown@8.0.1':
-    resolution: {integrity: sha512-WWKmld/EyNdEB8GMq7JMPX1SDWgyJAM1uhtCi5ySrqYQM4HQjmg11EX/q3ZpnpRXHfdccFtli3NBvvGaYjWyQw==}
+  '@eslint/markdown@9.0.0':
+    resolution: {integrity: sha512-287jt3NwhChN7TLsWq44IB5vUAKwwNXafzLlR1CMcQK5/4mAwbwwAzqr/S7gCYRRJOSHCgGXzIV9uPCh1P810A==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
 
   '@eslint/object-schema@3.0.5':
@@ -721,6 +721,10 @@ packages:
 
   '@eslint/plugin-kit@0.7.1':
     resolution: {integrity: sha512-rZAP3aVgB9ds9KOeUSL+zZ21hPmo8dh6fnIFwRQj5EAZl9gzR7wxYbYXYysAM8CTqGmUGyp2S4kUdV17MnGuWQ==}
+    engines: {node: ^20.19.0 || ^22.13.0 || >=24}
+
+  '@eslint/plugin-kit@0.7.3':
+    resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
 
   '@exodus/bytes@1.15.0':
@@ -6159,10 +6163,10 @@ snapshots:
 
   '@eslint/js@9.39.4': {}
 
-  '@eslint/markdown@8.0.1(supports-color@8.1.1)':
+  '@eslint/markdown@9.0.0(supports-color@8.1.1)':
     dependencies:
       '@eslint/core': 1.2.1
-      '@eslint/plugin-kit': 0.6.1
+      '@eslint/plugin-kit': 0.7.3
       github-slugger: 2.0.0
       mdast-util-from-markdown: 2.0.3(supports-color@8.1.1)
       mdast-util-frontmatter: 2.0.1(supports-color@8.1.1)
@@ -6183,6 +6187,11 @@ snapshots:
       levn: 0.4.1
 
   '@eslint/plugin-kit@0.7.1':
+    dependencies:
+      '@eslint/core': 1.2.1
+      levn: 0.4.1
+
+  '@eslint/plugin-kit@0.7.3':
     dependencies:
       '@eslint/core': 1.2.1
       levn: 0.4.1
@@ -6382,7 +6391,7 @@ snapshots:
       '@jsonjoy.com/codegen': 17.67.0(tslib@2.8.1)
       tslib: 2.8.1
 
-  '@kazupon/eslint-config@0.45.0(ccdba24ce9a151e5e584540dd763b213)':
+  '@kazupon/eslint-config@0.45.0(abd262588bfc7789e03b60cdfd30b42b)':
     dependencies:
       '@eslint-community/eslint-plugin-eslint-comments': 4.7.1(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))
       '@eslint/js': 9.39.4
@@ -6394,13 +6403,13 @@ snapshots:
       eslint-merge-processors: 2.0.0(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))
       globals: 16.5.0
     optionalDependencies:
-      '@eslint/markdown': 8.0.1(supports-color@8.1.1)
+      '@eslint/markdown': 9.0.0(supports-color@8.1.1)
       '@vitest/eslint-plugin': 1.6.17(@typescript-eslint/eslint-plugin@8.59.3(@typescript-eslint/parser@8.59.3(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3))(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3))(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)(vitest@4.1.6(@types/node@25.7.0)(jsdom@29.1.1)(vite@8.0.12(@types/node@25.7.0)(jiti@2.7.0)(terser@5.47.1)(yaml@2.9.1)))
       eslint-config-prettier: 10.1.8(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))
       eslint-import-resolver-typescript: 4.4.4(eslint-plugin-import@2.32.0)(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)
       eslint-plugin-import: 2.32.0(@typescript-eslint/parser@8.59.3(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3))(eslint-import-resolver-typescript@4.4.4)(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)
       eslint-plugin-jsonc: 3.1.2(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))
-      eslint-plugin-markdown-preferences: 0.44.0(@eslint/markdown@8.0.1(supports-color@8.1.1))(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)
+      eslint-plugin-markdown-preferences: 0.44.0(@eslint/markdown@9.0.0(supports-color@8.1.1))(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)
       eslint-plugin-promise: 7.3.0(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))
       eslint-plugin-regexp: 3.1.0(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))
       eslint-plugin-unicorn: 64.0.0(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))
@@ -8500,9 +8509,9 @@ snapshots:
     transitivePeerDependencies:
       - '@eslint/json'
 
-  eslint-plugin-markdown-preferences@0.44.0(@eslint/markdown@8.0.1(supports-color@8.1.1))(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1):
+  eslint-plugin-markdown-preferences@0.44.0(@eslint/markdown@9.0.0(supports-color@8.1.1))(eslint@10.3.0(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1):
     dependencies:
-      '@eslint/markdown': 8.0.1(supports-color@8.1.1)
+      '@eslint/markdown': 9.0.0(supports-color@8.1.1)
       diff-sequences: 29.6.3
       emoji-regex-xs: 2.0.1
       eslint: 10.3.0(jiti@2.7.0)(supports-color@8.1.1)

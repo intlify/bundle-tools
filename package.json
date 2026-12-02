@@ -24,7 +24,7 @@
     "eslint-plugin-markdown-preferences": "^0.44.0",
     "eslint-plugin-promise": "^7.3.0",
     "eslint-plugin-regexp": "^3.1.0",
-    "eslint-plugin-unicorn": "^64.0.0",
+    "eslint-plugin-unicorn": "^80.0.0",
     "eslint-plugin-unused-imports": "^4.4.1",
     "eslint-plugin-yml": "^3.3.2",
     "get-port-please": "^3.2.0",

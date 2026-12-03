@@ -36,7 +36,7 @@
     "playwright-core": "^1.65.1",
     "prettier": "^3.8.3",
     "source-map": "0.6.1",
-    "typescript": "^6.0.3",
+    "typescript": "^7.0.0",
     "typescript-eslint": "^8.59.3",
     "vitest": "^4.1.6",
     "vue-loader": "catalog:webpack"

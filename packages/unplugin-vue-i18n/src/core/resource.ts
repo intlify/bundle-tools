@@ -260,12 +260,12 @@ export function resourcePlugin(
 
       compiler.options.plugins!.push(
         new compiler.webpack.DefinePlugin({
-          __VUE_I18N_LEGACY_API__: JSON.stringify(compositionOnly),
+          __VUE_I18N_LEGACY_API__: JSON.stringify(!compositionOnly),
           __VUE_I18N_FULL_INSTALL__: JSON.stringify(fullInstall),
           __INTLIFY_PROD_DEVTOOLS__: 'false'
         })
       )
-      debug(`set __VUE_I18N_LEGACY_API__ is '${compositionOnly}'`)
+      debug(`set __VUE_I18N_LEGACY_API__ is '${!compositionOnly}'`)
       debug(`set __VUE_I18N_FULL_INSTALL__ is '${fullInstall}'`)
 
       /**

@@ -43,7 +43,7 @@ catalogs:
 
 overrides:
   '@intlify/shared': ~11.4.15
-  '@intlify/message-compiler': ~11.4.15
+  '@intlify/message-compiler': ~11.5.0
   '@intlify/core-base': ~11.5.0
   vue-i18n: ~11.4.15
   petite-vue-i18n: ~11.4.15
@@ -196,8 +196,8 @@ importers:
   packages/bundle-utils:
     dependencies:
       '@intlify/message-compiler':
-        specifier: ~11.4.15
-        version: 11.4.15
+        specifier: ~11.5.0
+        version: 11.5.2
       '@intlify/shared':
         specifier: ~11.4.15
         version: 11.4.15
@@ -838,8 +838,8 @@ packages:
     resolution: {integrity: sha512-PCtkkX9KTSXAf+Ef0G4RlnSvzMiqTKrBR8n6q768Jxh9NDOZ+IWmryqTYrV1m0urpZASvhXtvqhKaicJ7r+wFQ==}
     engines: {node: '>= 22'}
 
-  '@intlify/message-compiler@11.4.15':
-    resolution: {integrity: sha512-dV6apms3MXAG3jZ/6bAq+IW2IKDGasmjA/Aoi0JVKCStVi6GbzrPruCVbU/Djn1n41w5EiM3KdnpTuo6I1qe5w==}
+  '@intlify/message-compiler@11.5.2':
+    resolution: {integrity: sha512-WJqA3lrcPsBr4Jp4R/wX4WyrSkEvdlJPkRo79VR9Wvpq0y4bh2bcRRDoidHP2mPdZOc9d0fa4A6MMtxif9nIVA==}
     engines: {node: '>= 22'}
 
   '@intlify/shared@11.4.15':
@@ -4572,6 +4572,10 @@ packages:
     resolution: {integrity: sha512-UXWMKhLOwVKb728IUtQPXxfYU+usdybtUrK/8uGE8CQMvrhOpwvzDBwj0QhSL7MQc7vIsISBG8VQ8+IDQxpfQA==}
     engines: {node: '>=0.10.0'}
 
+  source-map-js@1.3.0:
+    resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==}
+    engines: {node: '>=6.0.0'}
+
   source-map-support@0.5.21:
     resolution: {integrity: sha512-uBHU3L3czsIyYXKX88fdrGovxdSCoTGDRZ6SYXtSRxLZUzHg5P/66Ht6uoUlHu9EZod+inXhKo3qQgwXUT/y1w==}
 
@@ -5724,7 +5728,7 @@ snapshots:
   '@intlify/core-base@11.5.2':
     dependencies:
       '@intlify/devtools-types': 11.5.2
-      '@intlify/message-compiler': 11.4.15
+      '@intlify/message-compiler': 11.5.2
       '@intlify/shared': 11.4.15
 
   '@intlify/devtools-types@11.4.15':
@@ -5737,10 +5741,10 @@ snapshots:
       '@intlify/core-base': 11.5.2
       '@intlify/shared': 11.4.15
 
-  '@intlify/message-compiler@11.4.15':
+  '@intlify/message-compiler@11.5.2':
     dependencies:
       '@intlify/shared': 11.4.15
-      source-map-js: 1.2.1
+      source-map-js: 1.3.0
 
   '@intlify/shared@11.4.15': {}
 
@@ -9722,6 +9726,8 @@ snapshots:
       websocket-driver: 0.7.4
 
   source-map-js@1.2.1: {}
+
+  source-map-js@1.3.0: {}
 
   source-map-support@0.5.21:
     dependencies:

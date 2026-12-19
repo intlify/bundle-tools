@@ -3,9 +3,27 @@
   "baseBranches": ["main", "v11"],
   "labels": ["Type: Dependency"],
   "automerge": true,
+  "minimumReleaseAge": "1 day",
   "ignoreDeps": ["playwright", "husky", "source-map"],
   "ignorePaths": ["**/node_modules/**", "**/.unmaintained/**"],
   "major": {
     "automerge": false
-  }
+  },
+  "packageRules": [
+    {
+      "description": "rollup-vite is the Vite 6 that the tests build with",
+      "matchDepNames": ["rollup-vite"],
+      "allowedVersions": "<7"
+    },
+    {
+      "description": "vite7 is the Vite 7 that the tests build with",
+      "matchDepNames": ["vite7"],
+      "allowedVersions": "<8"
+    },
+    {
+      "description": "ts-loader 10 needs TypeScript 7.1 or later, which the build cannot use yet",
+      "matchDepNames": ["ts-loader"],
+      "allowedVersions": "<10"
+    }
+  ]
 }

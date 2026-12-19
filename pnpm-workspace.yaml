@@ -5,7 +5,7 @@ catalogs:
   intlify:
     '@intlify/shared': ~11.5.0
     '@intlify/message-compiler': ~11.5.0
-    vue-i18n: ~11.4.15
+    vue-i18n: ~11.5.0
   vite:
     '@vitejs/plugin-vue': ^6.0.6
     vite: 6.4.6
@@ -29,5 +29,5 @@ overrides:
   '@intlify/shared': ~11.5.0
   '@intlify/message-compiler': ~11.5.0
   '@intlify/core-base': ~11.5.0
-  vue-i18n: ~11.4.15
+  vue-i18n: ~11.5.0
   petite-vue-i18n: ~11.5.0

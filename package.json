@@ -10,7 +10,7 @@
   },
   "type": "module",
   "devDependencies": {
-    "@eslint/markdown": "^8.0.1",
+    "@eslint/markdown": "^9.0.0",
     "@kazupon/eslint-config": "^0.45.0",
     "@kazupon/prettier-config": "^0.2.0",
     "@types/node": "catalog:",

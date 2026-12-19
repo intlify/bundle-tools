@@ -96,5 +96,5 @@
     "test:e2e": "pnpm check-install && vitest -c ./vitest.e2e.config.ts run",
     "test:e2e:unplugin": "TEST_FRAMEWORK=vite vitest run packages/unplugin-vue-i18n/test/vite/hmr-glob.test.ts"
   },
-  "packageManager": "pnpm@11.29.1"
+  "packageManager": "pnpm@12.30.1"
 }

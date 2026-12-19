@@ -276,6 +276,7 @@ export function resourcePlugin(
         new compiler.webpack.DefinePlugin({
           __VUE_I18N_LEGACY_API__: JSON.stringify(!compositionOnly),
           __VUE_I18N_FULL_INSTALL__: JSON.stringify(fullInstall),
+          __INTLIFY_DROP_MESSAGE_COMPILER__: JSON.stringify(dropMessageCompiler),
           __INTLIFY_PROD_DEVTOOLS__: 'false'
         })
       )

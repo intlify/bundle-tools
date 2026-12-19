@@ -17,8 +17,12 @@ import {
 } from './codegen'
 
 import type { RawSourceMap } from 'source-map'
-import type { YAMLDocument, YAMLNode, YAMLProgram } from 'yaml-eslint-parser/lib/ast'
+import type { AST } from 'yaml-eslint-parser'
 import type { CodeGenerator, CodeGenFunction, CodeGenOptions, CodeGenResult } from './codegen'
+
+type YAMLDocument = AST.YAMLDocument
+type YAMLNode = AST.YAMLNode
+type YAMLProgram = AST.YAMLProgram
 
 /**
  * @internal

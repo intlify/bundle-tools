@@ -4,6 +4,8 @@
   "labels": ["Type: Dependency"],
   "automerge": true,
   "minimumReleaseAge": "1 day",
+  "prHourlyLimit": 0,
+  "rebaseWhen": "behind-base-branch",
   "ignoreDeps": ["playwright", "husky", "source-map"],
   "ignorePaths": ["**/node_modules/**", "**/.unmaintained/**"],
   "major": {

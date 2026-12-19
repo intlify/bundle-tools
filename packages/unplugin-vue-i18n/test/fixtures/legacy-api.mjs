@@ -1,0 +1,1 @@
+export default __VUE_I18N_LEGACY_API__

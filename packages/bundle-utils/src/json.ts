@@ -18,9 +18,13 @@ import {
   stringifyValue
 } from './codegen'
 
-import type { JSONExpression, JSONNode, JSONProgram } from 'jsonc-eslint-parser/lib/parser/ast'
+import type { AST } from 'jsonc-eslint-parser'
 import type { RawSourceMap } from 'source-map-js'
 import type { CodeGenerator, CodeGenFunction, CodeGenOptions, CodeGenResult } from './codegen'
+
+type JSONExpression = AST.JSONExpression
+type JSONNode = AST.JSONNode
+type JSONProgram = AST.JSONProgram
 
 export function generate(
   targetSource: string | Buffer,
@@ -64,7 +68,7 @@ export function generate(
 
   let ast: JSONProgram
   try {
-    ast = parseJSON(value, { filePath: filename })
+    ast = parseJSON(value)
   } catch (err) {
     throw createResourceParseError(err, options)
   }
@@ -80,7 +84,7 @@ export function generate(
       )
     }
     value = JSON.stringify({})
-    ast = parseJSON(value, { filePath: filename })
+    ast = parseJSON(value)
     options.source = undefined
   }
 
@@ -93,12 +97,12 @@ export function generate(
         onlyLocales
       })
     )
-    ast = parseJSON(value, { filePath: filename })
+    ast = parseJSON(value)
   }
 
   if (locale && onlyLocales?.length && !onlyLocales.includes(locale)) {
     value = JSON.stringify({})
-    ast = parseJSON(value, { filePath: filename })
+    ast = parseJSON(value)
     options.locale = ''
     options.source = undefined
   }
@@ -111,7 +115,7 @@ export function generate(
       ? filterMultiLocaleMessages(messages, usedKeyFilter)
       : filterMessageKeys(messages, usedKeyFilter)
     value = JSON.stringify(filtered)
-    ast = parseJSON(value, { filePath: filename })
+    ast = parseJSON(value)
     options.source = value
   }
 

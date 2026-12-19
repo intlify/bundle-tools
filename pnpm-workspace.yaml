@@ -18,7 +18,7 @@ catalogs:
     vue-loader: ~17.4.2
     webpack: ~5.114.0
 catalog:
-  '@types/node': ^25.7.0
+  '@types/node': ^26.0.0
   unbuild: ^3.6.1
   source-map-js: ^1.2.1
 allowBuilds:

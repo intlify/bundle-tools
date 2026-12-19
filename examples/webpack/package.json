@@ -8,12 +8,12 @@
     "vue-i18n": "catalog:intlify"
   },
   "devDependencies": {
-    "babel-loader": "^8.2.2",
+    "babel-loader": "^10.0.0",
     "ts-loader": "catalog:webpack",
     "vue-loader": "catalog:webpack",
     "webpack": "catalog:webpack",
-    "webpack-cli": "^5.1.4",
-    "webpack-dev-server": "^4.15.1"
+    "webpack-cli": "^7.0.0",
+    "webpack-dev-server": "^6.0.0"
   },
   "scripts": {
     "dev": "webpack serve --config ./webpack.config.mjs",

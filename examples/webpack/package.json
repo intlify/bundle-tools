@@ -8,7 +8,7 @@
     "vue-i18n": "catalog:intlify"
   },
   "devDependencies": {
-    "babel-loader": "^8.2.2",
+    "babel-loader": "^10.0.0",
     "ts-loader": "catalog:webpack",
     "vue-loader": "catalog:webpack",
     "webpack": "catalog:webpack",

@@ -119,6 +119,20 @@ export function resourcePlugin(
    * `transform` like YAML / JS / TS, with no virtual ids.
    */
 
+  /**
+   * The code that `load` / `transform` returns.
+   *
+   * webpack takes `map` as the source map of the module, and an empty one without `sources`
+   * breaks the source maps of the bundle. unplugin 3 merges it into the loader source map
+   * whenever source maps are on, so return no `map` there.
+   */
+  function result(code: string) {
+    if (meta.framework !== 'vite') {
+      return { code }
+    }
+    return { moduleType: 'js' as const, code, map: { mappings: '' as const } }
+  }
+
   return {
     name: resolveNamespace('resource'),
 
@@ -354,16 +368,7 @@ export function resourcePlugin(
           })
           // TODO: support virtual import identifier
           // for virtual import identifier (@intlify/unplugin-vue-i18n/messages)
-          // webpack takes `map` as the source map of the module, and an empty one without `sources`
-          // breaks the source maps of the bundle
-          if (meta.framework !== 'vite') {
-            return { code }
-          }
-          return {
-            moduleType: 'js',
-            code,
-            map: { mappings: '' }
-          }
+          return result(code)
         }
       }
     },
@@ -426,12 +431,7 @@ export function resourcePlugin(
 
           if (code === generatedCode) return
 
-          return {
-            moduleType: 'js',
-            code: generatedCode,
-            // prettier-ignore
-            map: { mappings: '' }
-          }
+          return result(generatedCode)
         } else {
           // for Vue SFC
           if (isCustomBlock(query)) {
@@ -496,12 +496,7 @@ export function resourcePlugin(
 
             if (code === generatedCode) return
 
-            return {
-              moduleType: 'js',
-              code: generatedCode,
-              // prettier-ignore
-              map: { mappings: '' }
-            }
+            return result(generatedCode)
           }
         }
       }

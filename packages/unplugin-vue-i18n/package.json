@@ -52,7 +52,7 @@
     "ts-loader": "catalog:webpack",
     "unbuild": "catalog:",
     "vite": "catalog:vite8",
-    "rollup-vite": "npm:vite@6.3.5",
+    "rollup-vite": "npm:vite@6.4.6",
     "vite7": "npm:vite@^7.0.0",
     "vue-loader": "catalog:webpack",
     "webpack": "catalog:webpack",

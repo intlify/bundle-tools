@@ -460,8 +460,8 @@ importers:
         specifier: ^0.2.15
         version: 0.2.16
       unplugin:
-        specifier: ^2.2.0
-        version: 2.3.11
+        specifier: ^3.0.0
+        version: 3.8.0(@rspack/core@2.3.7)(rolldown@1.0.0)(rollup@4.60.3)(vite@8.0.12(@types/node@25.7.0)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(webpack-cli@7.3.1)(webpack-dev-server@5.2.2)(webpack@5.114.0)
       vue:
         specifier: catalog:vue
         version: 3.6.0-rc.17(typescript@6.0.3)
@@ -1831,6 +1831,9 @@ packages:
 
   '@rolldown/pluginutils@1.0.0-rc.13':
     resolution: {integrity: sha512-3ngTAv6F/Py35BsYbeeLeecvhMKdsKm4AoOETVhAA+Qc8nrA2I0kF7oa93mE9qnIurngOSpMnQ0x2nQY2FPviA==}
+
+  '@rolldown/pluginutils@1.1.2':
+    resolution: {integrity: sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==}
 
   '@rollup/plugin-alias@5.1.1':
     resolution: {integrity: sha512-PR9zDb+rOzkRb2VD+EuKB7UC41vU5DIwZ5qqCpk0KJudcWAyi8rvYOhS7+L5aZCspw1stTViLgN5v6FF1p5cgQ==}
@@ -5578,6 +5581,42 @@ packages:
     resolution: {integrity: sha512-5uKD0nqiYVzlmCRs01Fhs2BdkEgBS3SAVP6ndrBsuK42iC2+JHyxM05Rm9G8+5mkmRtzMZGY8Ct5+mliZxU/Ww==}
     engines: {node: '>=18.12.0'}
 
+  unplugin@3.8.0:
+    resolution: {integrity: sha512-41GuRch/ihay31XndI1aSC1hvZm8a2JcqlWrC+YJjwIDSbnjALsSlii0uKJ9p0SIUjrlz1yZkZMaZ3dyiId3tg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    peerDependencies:
+      '@farmfe/core': '*'
+      '@rsbuild/core': '*'
+      '@rspack/core': '*'
+      bun-types-no-globals: '*'
+      esbuild: '*'
+      rolldown: '*'
+      rollup: '*'
+      unloader: '*'
+      vite: '*'
+      webpack: '*'
+    peerDependenciesMeta:
+      '@farmfe/core':
+        optional: true
+      '@rsbuild/core':
+        optional: true
+      '@rspack/core':
+        optional: true
+      bun-types-no-globals:
+        optional: true
+      esbuild:
+        optional: true
+      rolldown:
+        optional: true
+      rollup:
+        optional: true
+      unloader:
+        optional: true
+      vite:
+        optional: true
+      webpack:
+        optional: true
+
   unrs-resolver@1.11.1:
     resolution: {integrity: sha512-bSjt9pjaEBnNiGgc9rUiHGKv5l4/TGzDmYw3RhnkJGtLhbnnA/5qJj7x3dNDCRx/PJxu774LlH8lCOlB4hEfKg==}
 
@@ -6944,6 +6983,8 @@ snapshots:
   '@rolldown/pluginutils@1.0.0': {}
 
   '@rolldown/pluginutils@1.0.0-rc.13': {}
+
+  '@rolldown/pluginutils@1.1.2': {}
 
   '@rollup/plugin-alias@5.1.1(rollup@4.60.3)':
     optionalDependencies:
@@ -11486,6 +11527,22 @@ snapshots:
       acorn: 8.16.0
       picomatch: 4.0.4
       webpack-virtual-modules: 0.6.2
+
+  unplugin@3.8.0(@rspack/core@2.3.7)(rolldown@1.0.0)(rollup@4.60.3)(vite@8.0.12(@types/node@25.7.0)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(webpack-cli@7.3.1)(webpack-dev-server@5.2.2)(webpack@5.114.0):
+    dependencies:
+      '@jridgewell/remapping': 2.3.5
+      '@rolldown/pluginutils': 1.1.2
+      picomatch: 4.0.7
+      webpack-virtual-modules: 0.6.2
+    optionalDependencies:
+      '@rspack/core': 2.3.7
+      rolldown: 1.0.0
+      rollup: 4.60.3
+      vite: 8.0.12(@types/node@25.7.0)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
+      webpack: 5.114.0(cssnano@7.1.9(postcss@8.5.34))(csso@5.0.5)(esbuild@0.25.12)(lightningcss@1.32.0)(postcss@8.5.34)(svgo@4.0.1)(webpack-cli@7.3.1)(webpack-dev-server@5.2.2)
+    transitivePeerDependencies:
+      - webpack-cli
+      - webpack-dev-server
 
   unrs-resolver@1.11.1:
     dependencies:

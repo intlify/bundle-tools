@@ -38,7 +38,7 @@
     "source-map": "0.6.1",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.59.3",
-    "vitest": "^4.1.6",
+    "vitest": "^5.0.0",
     "vue-loader": "catalog:webpack"
   },
   "license": "MIT",

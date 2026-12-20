@@ -1,6 +1,6 @@
 {
   "name": "@intlify/unplugin-vue-i18n",
-  "version": "11.2.9",
+  "version": "11.2.10",
   "description": "unplugin for Vue I18n",
   "author": {
     "name": "kazuya kawaguchi",

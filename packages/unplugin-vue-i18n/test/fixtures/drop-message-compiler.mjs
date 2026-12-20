@@ -1,0 +1,1 @@
+export default __INTLIFY_DROP_MESSAGE_COMPILER__

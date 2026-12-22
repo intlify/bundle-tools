@@ -6,7 +6,7 @@ import { genBundleHmrCode, HMR_CLIENT_CODE } from '../src/core/hmr'
 type Messages = Record<string, unknown>
 type HmrClient = {
   addResource: (path: string, resource: Messages) => void
-  addImports: (paths: string[]) => void
+  setImports: (id: string, paths: string[]) => void
   addBundle: (update: unknown) => () => void
   replaceMessages: (path: string, next: Messages) => string | undefined
 }
@@ -165,11 +165,17 @@ describe('replaceMessages', () => {
     expect(change({ en: { hi: 'new' }, ja: { hi: '新' } })).toBe(MERGED)
   })
 
-  test('goes on to the importers if another locale file imports the file', () => {
+  test('goes on to the importers while another locale file imports the file', () => {
     const messages = load({ hi: 'old' })
-    hmr.addImports([PATH])
+    hmr.setImports('/src/locales/other.ts', [PATH])
     i18nWith(bundleOf(['shared', messages], ['en', { ...messages }]))
     expect(change({ hi: 'new' })).toContain('another locale file')
+
+    // the other file is updated, and no longer imports the file
+    hmr.setImports('/src/locales/other.ts', [])
+    const composer = i18nWith({ en: load({ hi: 'newer' }) })
+    expect(change({ hi: 'newest' })).toBeUndefined()
+    expect(composer.t('hi')).toBe('newest')
   })
 
   test('goes on to the importers without the hook, or with the hook of another version', () => {

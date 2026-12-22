@@ -1,3 +1,4 @@
+import { findStaticImports } from 'mlly'
 import { normalize } from 'pathe'
 import { parseVueRequest } from '../vue'
 
@@ -37,8 +38,8 @@ const HOOK_VERSION = 1
 // what the modules of each locale file export, by the path of the file. A file can have several modules on the page,
 // as Vite can load it again, under another URL, for a module that is updated and imports it
 const resources = new Map()
-// the paths of the files that locale files and <i18n> blocks import
-const imported = new Set()
+// the paths of the files that each locale file and <i18n> block imports, by the id of the importing module
+const imports = new Map()
 // functions that merge the new messages of a locale file into a \`messages\` bundle, and return each locale
 // before and after it
 const bundles = new Set()
@@ -47,8 +48,8 @@ export function addResource(path, resource) {
   resources.set(path, [...(resources.get(path) || []), resource])
 }
 
-export function addImports(paths) {
-  paths.forEach(path => imported.add(path))
+export function setImports(id, paths) {
+  imports.set(id, paths)
 }
 
 export function addBundle(update) {
@@ -78,7 +79,7 @@ export function replaceMessages(path, next) {
   const hook = globalThis.__VUE_I18N_HMR_RUNTIME__
   if (!hook) return 'vue-i18n has no HMR hook on this page (12.0.0-alpha.24 or later has it)'
   if (hook.version !== HOOK_VERSION) return 'the HMR hook of vue-i18n has another version'
-  if (imported.has(path)) return 'another locale file or an <i18n> block imports the messages'
+  if ([...imports.values()].flat().includes(path)) return 'another locale file or an <i18n> block imports the messages'
 
   const reason = 'the messages are not used as is, but merged or copied'
   let replaced = 0
@@ -137,30 +138,32 @@ if (import.meta.hot) {
 }
 
 /**
- * The HMR code of a locale module or an `<i18n>` block that imports other files. If one of them is a locale file, it
- * cannot accept its own update, as this module also has its messages
+ * The HMR code of a locale module or an `<i18n>` block that can import other files. If it imports a locale file, that
+ * file cannot accept its own update, as this module also has its messages
  *
  * @param id - The id of the module
- * @param lang - The format of the module. Only JS and TS can import
- * @param imports - The specifiers of the imports. In other formats, the text of a message can look like an import
+ * @param lang - The format of the module. Only JS and TS can import, and the text of a message in another format can
+ *   look like an import
+ * @param code - The code of the module, before the plugin compiles it
  */
 export async function genImportsHmrCode(
   context: ViteHookContext,
   id: string,
   lang: string,
-  imports: string[]
+  code: string
 ): Promise<string> {
   if (!/\.?[cm]?[jt]s$/.test(lang)) return ''
   // Vite reports the imports that it cannot resolve
   const resolved = await Promise.all(
-    imports.map(source => context.resolve?.(source, id).catch(() => null))
+    findStaticImports(code).map(({ specifier }) =>
+      context.resolve?.(specifier, id).catch(() => null)
+    )
   )
   const paths = resolved.flatMap(module => (module ? [toPath(module.id)] : []))
-  return paths.length === 0
-    ? ''
-    : `
-import { addImports as __intlifyAddImports } from ${JSON.stringify(INTLIFY_HMR_IMPORT_ID)}
-__intlifyAddImports(${JSON.stringify(paths)})
+  // also without imports, as the module can have had some before an update
+  return `
+import { setImports as __intlifySetImports } from ${JSON.stringify(INTLIFY_HMR_IMPORT_ID)}
+__intlifySetImports(${JSON.stringify(id)}, ${JSON.stringify(paths)})
 `
 }
 

@@ -401,9 +401,12 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
       let langInfo = opts.defaultSFCLang
 
       const filter = await getFilter()
-      const imports = filter(id) ? findStaticImports(code).map(p => p.specifier) : []
-      for (const specifier of imports) {
-        importedResources.add(resolve(dirname(id), specifier))
+      if (filter(id)) {
+        const imports = findStaticImports(code)
+        for (const p of imports) {
+          const res = resolve(dirname(id), p.specifier)
+          importedResources.add(res)
+        }
       }
 
       const context = this as ViteHookContext
@@ -433,7 +436,7 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
             if (/\bexport default resource\s*$/.test(generatedCode)) {
               hmrCode += genResourceHmrCode(context, id)
             }
-            hmrCode += await genImportsHmrCode(context, id, langInfo, imports)
+            hmrCode += await genImportsHmrCode(context, id, langInfo, code)
           }
 
           if (code === generatedCode && !hmrCode) return
@@ -487,7 +490,7 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         debug('sourcemap', map, ctx.sourceMap)
 
         if (code !== generatedCode) {
-          const hmrCode = hmr ? await genImportsHmrCode(context, id, langInfo, imports) : ''
+          const hmrCode = hmr ? await genImportsHmrCode(context, id, langInfo, source) : ''
           return result(generatedCode + hmrCode)
         }
       }

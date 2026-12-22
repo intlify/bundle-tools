@@ -39,9 +39,10 @@ const LOCALES: Record<string, string> = {
   'import.ts': "import shared from './shared.json5'\nexport default { ...shared }",
   'import-text.yaml': "text: I don't import shared from './shared.json5'"
 }
-const BLOCK = `<template><p /></template>
+const IMPORT_SHARED = "import shared from '@/locales/shared.json5'"
+const block = (imports: string) => `<template><p /></template>
 <i18n lang="ts" locale="en">
-import shared from '@/locales/shared.json5'
+${imports}
 export default { ...shared }
 </i18n>
 `
@@ -75,7 +76,8 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
       join(root, 'src/main.ts'),
       "import messages from '@intlify/unplugin-vue-i18n/messages'\nconsole.log(messages)\n"
     )
-    write(join(root, 'src/Block.vue'), BLOCK)
+    write(join(root, 'src/Block.vue'), block(IMPORT_SHARED))
+    write(join(root, 'src/NoImport.vue'), block(''))
 
     const createServer = CREATE_SERVERS[process.env.TEST_VITE_TYPE || 'vite8']
     const server = await createServer({
@@ -146,9 +148,9 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
 
   test('a locale file accepts its own update, unless it exports a function', async () => {
     const { client, hmrFor } = await start()
-    const names = Object.keys(LOCALES).filter(name => name !== 'dynamic.ts')
+    const names = Object.keys(LOCALES)
     expect(hotModules(client)).toEqual(['bundle', ...names])
-    for (const name of names) {
+    for (const name of names.filter(name => name !== 'dynamic.ts')) {
       expect(await hmrFor(name)).toEqual([`update /src/locales/${name}`])
     }
     expect(await hmrFor('dynamic.ts')).toEqual(['full-reload'])
@@ -165,12 +167,23 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
 
   // such a file cannot accept its own update on the page, as the importing module also has its messages
   test('a locale file that another one or an `<i18n>` block imports is registered', async () => {
-    const { client, loadClient } = await start()
-    const registered = /AddImports\(\["[^"]*\/src\/locales\/shared\.json5"\]\)/
+    // the import can also come from `transformI18nBlock`
+    const { client, loadClient } = await start({
+      transformI18nBlock: source => {
+        const code = String(source)
+        return code.includes('import') ? code : `${IMPORT_SHARED}\n${code}`
+      }
+    })
+    const registered = /SetImports\("[^"]+", \["[^"]*\/src\/locales\/shared\.json5"\]\)/
     expect(client.locales['import.ts']).toMatch(registered)
-    expect(await loadClient('/src/Block.vue?vue&type=i18n&index=0&lang.ts')).toMatch(registered)
+    for (const name of ['Block', 'NoImport']) {
+      const url = `/src/${name}.vue?vue&type=i18n&index=0&lang.ts`
+      expect(await loadClient(url)).toMatch(registered)
+    }
+    // a file that no longer imports another one has to say so
+    expect(client.locales['en.ts']).toMatch(/SetImports\("[^"]+", \[\]\)/)
     // only a message that looks like an import
-    expect(client.locales['import-text.yaml']).not.toContain('AddImports')
+    expect(client.locales['import-text.yaml']).not.toContain('SetImports')
   })
 
   test('the page is reloaded with `hmr: false`', async () => {

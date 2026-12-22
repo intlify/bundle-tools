@@ -57,6 +57,7 @@ describe('vite', () => {
     const path = fileURLToPath(new URL(`../examples/vite/src/locales/${file}`, import.meta.url))
     const source = await readFile(path, 'utf8')
     const text = () => getText(global.page, selector)
+    await global.page.selectOption('#fruits select', '3')
     // it is gone if the page is reloaded
     await global.page.evaluate(() => Object.assign(window, { __e2eMarker: true }))
     try {

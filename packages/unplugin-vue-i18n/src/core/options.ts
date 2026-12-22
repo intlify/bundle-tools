@@ -28,6 +28,7 @@ export function resolveOptions(options: PluginOptions) {
     ssr: false,
     module: 'vue-i18n',
     escapeHtml: false,
+    hmr: true,
     onlyLocales: [] as string[],
     fullInstall: true,
     runtimeOnly: true,

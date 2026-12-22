@@ -114,8 +114,8 @@ describe.skipIf(!isTestFramework('vite'))(
       expect(await hmrFor('src/counter.ts')).toEqual(['update /src/counter.ts'])
     })
 
-    test('reloads the page for a locale in include', async () => {
-      expect(await hmrFor('src/locales/en.json')).toContain('full-reload')
+    test('hot-updates a locale in include', async () => {
+      expect(await hmrFor('src/locales/en.json')).toEqual(['update /src/locales/en.json'])
     })
   }
 )

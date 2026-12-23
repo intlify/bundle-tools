@@ -180,8 +180,6 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
       const url = `/src/${name}.vue?vue&type=i18n&index=0&lang.ts`
       expect(await loadClient(url)).toMatch(registered)
     }
-    // a file that no longer imports another one has to say so
-    expect(client.locales['en.ts']).toMatch(/SetImports\("[^"]+", \[\]\)/)
     // only a message that looks like an import
     expect(client.locales['import-text.yaml']).not.toContain('SetImports')
   })

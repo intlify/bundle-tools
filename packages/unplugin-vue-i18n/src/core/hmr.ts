@@ -160,10 +160,16 @@ export async function genImportsHmrCode(
     )
   )
   const paths = resolved.flatMap(module => (module ? [toPath(module.id)] : []))
-  // also without imports, as the module can have had some before an update
+  const setImports = (paths: string[]) =>
+    `__intlifySetImports(${JSON.stringify(id)}, ${JSON.stringify(paths)})`
+  // also without imports, as the module can have had some before an update. `prune` is called when nothing on the
+  // page imports the module any longer
   return `
 import { setImports as __intlifySetImports } from ${JSON.stringify(INTLIFY_HMR_IMPORT_ID)}
-__intlifySetImports(${JSON.stringify(id)}, ${JSON.stringify(paths)})
+${setImports(paths)}
+if (import.meta.hot) {
+  import.meta.hot.prune(() => ${setImports([])})
+}
 `
 }
 

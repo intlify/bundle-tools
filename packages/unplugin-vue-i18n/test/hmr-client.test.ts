@@ -1,7 +1,7 @@
 import { compileFunction } from 'node:vm'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
-import { genBundleHmrCode, HMR_CLIENT_CODE } from '../src/core/hmr'
+import { genBundleHmrCode, genImportsHmrCode, HMR_CLIENT_CODE } from '../src/core/hmr'
 
 type Messages = Record<string, unknown>
 type HmrClient = {
@@ -75,6 +75,22 @@ describe('replaceMessages', () => {
       .replaceAll('import.meta.hot', 'hot')
     const run = compileFunction(`${code}\nreturn messages`, Object.keys(args))
     return run(...Object.values(args))
+  }
+
+  // runs the code of another locale file, which imports `paths`, and returns what Vite calls when that file is no
+  // longer on the page
+  async function importerOf(...paths: string[]): Promise<() => void> {
+    const imports = paths.map((path, i) => `import messages${i} from ${JSON.stringify(path)}\n`)
+    const context = { resolve: (id: string) => Promise.resolve({ id }) }
+    const code = await genImportsHmrCode(context, '/src/locales/other.ts', '.ts', imports.join(''))
+    let prune = () => {}
+    const args = {
+      __intlifySetImports: hmr.setImports,
+      hot: { prune: (callback: () => void) => (prune = callback) }
+    }
+    const body = code.replace(/^import .*/m, '').replaceAll('import.meta.hot', 'hot')
+    compileFunction(body, Object.keys(args))(...Object.values(args))
+    return () => prune()
   }
 
   test('replaces the messages of the file that composers hold as is', () => {
@@ -165,17 +181,22 @@ describe('replaceMessages', () => {
     expect(change({ en: { hi: 'new' }, ja: { hi: '新' } })).toBe(MERGED)
   })
 
-  test('goes on to the importers while another locale file imports the file', () => {
-    const messages = load({ hi: 'old' })
-    hmr.setImports('/src/locales/other.ts', [PATH])
-    i18nWith(bundleOf(['shared', messages], ['en', { ...messages }]))
-    expect(change({ hi: 'new' })).toContain('another locale file')
-
+  test('goes on to the importers while another locale file imports the file', async () => {
+    const reason = 'another locale file or an <i18n> block imports the messages'
+    const changeOnPage = () => {
+      i18nWith({ en: load({ hi: 'old' }) })
+      return change({ hi: 'new' })
+    }
+    await importerOf(PATH)
+    expect(changeOnPage()).toBe(reason)
     // the other file is updated, and no longer imports the file
-    hmr.setImports('/src/locales/other.ts', [])
-    const composer = i18nWith({ en: load({ hi: 'newer' }) })
-    expect(change({ hi: 'newest' })).toBeUndefined()
-    expect(composer.t('hi')).toBe('newest')
+    await importerOf()
+    expect(changeOnPage()).toBeUndefined()
+    // it imports the file again, and is then removed from the page
+    const remove = await importerOf(PATH)
+    expect(changeOnPage()).toBe(reason)
+    remove()
+    expect(changeOnPage()).toBeUndefined()
   })
 
   test('goes on to the importers without the hook, or with the hook of another version', () => {

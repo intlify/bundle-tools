@@ -18,12 +18,21 @@ import { globSync } from 'tinyglobby'
 import { parse } from 'vue/compiler-sfc'
 import { checkVuePlugin, error, getVitePlugin, raiseError, resolveNamespace, warn } from '../utils'
 import { getVueCompiler, parseVueRequest } from '../vue'
+import {
+  genBundleHmrCode,
+  genImportsHmrCode,
+  genResourceHmrCode,
+  HMR_CLIENT_CODE,
+  INTLIFY_HMR_IMPORT_ID,
+  isClient
+} from './hmr'
 
 import type { CodeGenOptions, CodeGenResult } from '@intlify/bundle-utils'
 import type { RollupPlugin, UnpluginContextMeta, UnpluginOptions } from 'unplugin'
 import type { ResolvedOptions } from '../core/options'
 import type { SFCLangFormat } from '../types'
 import type { VueCompilerParser, VueQuery } from '../vue'
+import type { ViteHookContext } from './hmr'
 
 const INTLIFY_BUNDLE_IMPORT_ID = '@intlify/unplugin-vue-i18n/messages'
 const VIRTUAL_PREFIX = '\0'
@@ -49,6 +58,7 @@ type WebpackLikeCompiler = Parameters<
 type PluginCtx = {
   prod: boolean
   sourceMap: boolean
+  hmr: boolean
 }
 
 export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta): UnpluginOptions {
@@ -126,7 +136,8 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
   // updated during compiler configuration
   const ctx: PluginCtx = {
     prod: false,
-    sourceMap: false
+    sourceMap: false,
+    hmr: false
   }
 
   // NOTE: webpack cannot dynamically resolve vue compiler, so use the compiler statically with import syntax
@@ -251,7 +262,11 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
 
         ctx.prod = config.isProduction
         ctx.sourceMap = config.command === 'build' ? !!config.build.sourcemap : false
-        debug(`configResolved: isProduction = ${ctx.prod}, sourceMap = ${ctx.sourceMap}`)
+        // the hook of vue-i18n is only in development. Vitest sets `server.hmr: false`
+        ctx.hmr = opts.hmr && config.command === 'serve' && !ctx.prod && config.server.hmr !== false
+        debug(
+          `configResolved: isProduction = ${ctx.prod}, sourceMap = ${ctx.sourceMap}, hmr = ${ctx.hmr}`
+        )
 
         /**
          * NOTE(kazupon):
@@ -308,7 +323,7 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
 
     async resolveId(id: string, importer: string | undefined) {
       debug('resolveId', id, 'from', importer)
-      if (id === INTLIFY_BUNDLE_IMPORT_ID) {
+      if (id === INTLIFY_BUNDLE_IMPORT_ID || id === INTLIFY_HMR_IMPORT_ID) {
         return asVirtualId(id, meta.framework)
       }
       // JSON / JSON5 resources keep their real ids on vite 8 now; `transform` compiles them and
@@ -316,11 +331,15 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
     },
 
     loadInclude(id: string) {
-      return INTLIFY_BUNDLE_IMPORT_ID === getVirtualId(id, meta.framework)
+      const virtualId = getVirtualId(id, meta.framework)
+      return virtualId === INTLIFY_BUNDLE_IMPORT_ID || virtualId === INTLIFY_HMR_IMPORT_ID
     },
 
     async load(id: string) {
       debug('load', id)
+      if (INTLIFY_HMR_IMPORT_ID === getVirtualId(id, meta.framework)) {
+        return result(HMR_CLIENT_CODE)
+      }
       if (INTLIFY_BUNDLE_IMPORT_ID === getVirtualId(id, meta.framework)) {
         // Return an empty bundle rather than nothing, with a warning: with nothing, Vite reads the
         // virtual id as a file and fails with an unclear error (the id has a NUL byte), and webpack
@@ -330,7 +349,8 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
             `\`${INTLIFY_BUNDLE_IMPORT_ID}\` is imported, but no locale resources match \`include\``
           )
         }
-        const code = generateBundleResources(resourcePaths)
+        const hmr = ctx.hmr && isClient(this as ViteHookContext)
+        const code = generateBundleResources(resourcePaths, hmr)
 
         // watch resources to invalidate on change (webpack)
         for (const p of resourcePaths) {
@@ -389,6 +409,9 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         }
       }
 
+      const context = this as ViteHookContext
+      const hmr = ctx.hmr && isClient(context)
+
       // virtual @intlify/unplugin-vue-i18n/messages
       if (!query.vue && supportedFileExtensionsRE.test(id) && filter(id)) {
         langInfo = parsePath(filename).ext as SFCLangFormat
@@ -407,9 +430,18 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
           debug('generated code', generatedCode)
           debug('sourcemap', map, ctx.sourceMap)
 
-          if (code === generatedCode) return
+          let hmrCode = ''
+          if (hmr) {
+            // the code of a JS / TS resource that exports a function (`allowDynamic`) ends in another way
+            if (/\bexport default resource\s*$/.test(generatedCode)) {
+              hmrCode += genResourceHmrCode(context, id)
+            }
+            hmrCode += await genImportsHmrCode(context, id, langInfo, code)
+          }
 
-          return result(generatedCode)
+          if (code === generatedCode && !hmrCode) return
+
+          return result(generatedCode + hmrCode)
         } catch (err) {
           if (err instanceof DynamicResourceError) {
             error(
@@ -458,7 +490,8 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         debug('sourcemap', map, ctx.sourceMap)
 
         if (code !== generatedCode) {
-          return result(generatedCode)
+          const hmrCode = hmr ? await genImportsHmrCode(context, id, langInfo, source) : ''
+          return result(generatedCode + hmrCode)
         }
       }
     }
@@ -517,8 +550,9 @@ async function loadRspack() {
   return rspack
 }
 
-function generateBundleResources(resources: Set<string>) {
+function generateBundleResources(resources: Set<string>, hmr: boolean) {
   const codes = []
+  const sources: string[] = []
   const imports: { statement: string; varName: string }[] = []
   for (const filename of resources) {
     debug(`${filename} bundle loading ...`)
@@ -528,6 +562,7 @@ function generateBundleResources(resources: Set<string>) {
     )
     imports.push({ statement: genImport(filename, varName), varName })
     codes.push(`${JSON.stringify(name)}: ${varName}`)
+    sources.push(`[${JSON.stringify(name)}, ${varName}]`)
   }
 
   const importStatements = imports.map(x => x.statement).join('\n')
@@ -554,10 +589,14 @@ const mergeDeep = (target, ...sources) => {
 
   return mergeDeep(target, ...sources);
 }
-
+${
+  hmr
+    ? genBundleHmrCode(sources)
+    : `
 export default mergeDeep({},
   ${codes.map(code => `{ ${code} }`).join(',\n  ')}
 );`
+}`
 }
 
 function getCode(

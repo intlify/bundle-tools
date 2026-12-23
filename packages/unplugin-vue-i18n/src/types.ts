@@ -16,5 +16,6 @@ export interface PluginOptions {
   globalSFCScope?: boolean
   strictMessage?: boolean
   escapeHtml?: boolean
+  hmr?: boolean
   transformI18nBlock?: (src: string | Buffer) => string
 }

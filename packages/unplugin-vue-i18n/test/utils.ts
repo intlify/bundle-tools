@@ -149,7 +149,8 @@ function bundleWebpackLike(
       rules: [
         {
           test: /\.vue$/,
-          loader: vueLoaderPath
+          loader: vueLoaderPath,
+          options: options.vueLoaderOptions as Record<string, unknown> | undefined
         },
         framework === 'rspack'
           ? {

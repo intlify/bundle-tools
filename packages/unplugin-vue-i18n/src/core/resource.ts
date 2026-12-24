@@ -226,6 +226,13 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
       include: resource =>
         syncFilter(resource) || importedResources.has(resource) || isLinkedResource(resource)
     })
+    // The same for the files of `<i18n src>` blocks, which `include` does not need to match (#792).
+    // This also covers `<i18n lang="json">` with `experimentalInlineMatchResource` of vue-loader,
+    // which makes it a JSON module (`App.vue.json`)
+    compiler.options.module.rules.push({
+      resourceQuery: RE_SFC_I18N_WEBPACK_CUSTOM_BLOCK,
+      type: 'javascript/auto'
+    })
 
     // TODO:
     //  HMR for webpack/rspack
@@ -405,20 +412,22 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
 
       const { filename, query } = parseVueRequest(id)
 
+      // A custom block of vue-loader, inline or with `src`. As on Vite, `include` does not matter for
+      // `<i18n>` (#792). Other blocks must not get a loader here, so that vue-loader ignores them
+      if (query.type === 'custom') {
+        return query.blockType === 'i18n'
+      }
+
       // vue file or virtual bundle
       if (filename.endsWith('vue') || filename.endsWith(INTLIFY_BUNDLE_IMPORT_ID)) {
         return true
       }
 
-      // include imports by custom-blocks
-      let isResourcePath = resourcePaths.has(id) || isLinkedResource(id)
-      if (!isResourcePath && 'issuerPath' in query) {
-        isResourcePath = resourcePaths.has(query.issuerPath!)
-      }
-
       // locale resource
       return (
-        supportedFileExtensionsRE.test(filename) && filterWithImported(filename) && isResourcePath
+        supportedFileExtensionsRE.test(filename) &&
+        filterWithImported(filename) &&
+        (resourcePaths.has(id) || isLinkedResource(id))
       )
     },
 

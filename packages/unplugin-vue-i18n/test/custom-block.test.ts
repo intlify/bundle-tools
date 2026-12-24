@@ -128,11 +128,7 @@ test('import', async () => {
 test('import yaml with the src file in include', async () => {
   // Vite 8 used to load the src file as a locale resource, and the block was lost
   const { module } = await bundleAndRun('import-yaml.vue', bundler, {
-    // webpack and rspack transform the block only when the SFC is in `include` too
-    include: [
-      resolve(__dirname, './fixtures/import-yaml.vue'),
-      resolve(__dirname, './fixtures/message.yaml')
-    ]
+    include: [resolve(__dirname, './fixtures/message.yaml')]
   })
   expect(module.__i18n).toBeDefined()
 

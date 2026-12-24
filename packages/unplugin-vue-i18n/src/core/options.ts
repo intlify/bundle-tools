@@ -48,6 +48,8 @@ export function resolveOptions(options: PluginOptions) {
 
   const escapeHtml = !!options.escapeHtml
 
+  const hmr = !!options.hmr
+
   const optimizeTranslationDirective =
     isString(options.optimizeTranslationDirective) || isArray(options.optimizeTranslationDirective)
       ? options.optimizeTranslationDirective
@@ -84,6 +86,7 @@ export function resolveOptions(options: PluginOptions) {
     allowDynamic,
     strictMessage,
     escapeHtml,
+    hmr,
     optimizeTranslationDirective,
     translationIdentifiers,
     transformI18nBlock,

@@ -40,6 +40,12 @@ export interface PluginOptions {
   optimizeTranslationDirective?: boolean | string | string[]
   transformI18nBlock?: (src: string | Buffer) => string
   /**
+   * Whether to update the locale messages on the page without a reload when a locale file changes on
+   * the Vite dev server. This needs vue-i18n 11.6.0 or later.
+   * @default false
+   */
+  hmr?: boolean
+  /**
    * Enable message key tree-shaking to remove unused locale message keys.
    * Only effective in production builds.
    * @default false

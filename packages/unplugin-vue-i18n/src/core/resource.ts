@@ -504,6 +504,11 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         debug('parseOptions', parseOptions)
 
         let source = getCode(code, filename, ctx.sourceMap, query, getSfcParser(), meta)
+        // On webpack and rspack, `getCode()` reads the file of the block itself. Say so, otherwise
+        // webpack keeps the old messages in watch mode and in its persistent cache (#798)
+        if (meta.framework !== 'vite') {
+          this.addWatchFile(filename)
+        }
 
         if (typeof opts.transformI18nBlock === 'function') {
           const modifiedSource = opts.transformI18nBlock(source)

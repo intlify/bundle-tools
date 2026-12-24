@@ -674,11 +674,11 @@ If do you will use this option, you need to enable `jitCompilation` option.
 - **Type:** `boolean`
 - **Default:** `true`
 
-  Whether to update the locale messages on the page without a reload when a locale file in `include` changes on the Vite dev server, so the state of your app is kept.
+  Whether to update the locale messages on the page without a reload when a locale file in `include` changes on the Vite dev server, so the state of your app is kept. Other locale files and `<i18n>` blocks that import the file are updated, too. Only the components with such a block lose their state.
 
   This needs vue-i18n 12.0.0-alpha.24 or later. The page is still reloaded with an older version, and if:
   - the messages are not used as is, but merged or copied, such as `{ ...messages.en, extra: '...' }`, or a locale that `mergeLocaleMessage()` or an `<i18n global>` block merges messages into
-  - another locale file or an `<i18n>` block imports the file
+  - a locale file imports the file that calls `createI18n()`, also if it does so through other files
   - a `js` or `ts` locale file exports a function (see `allowDynamic`)
 
   Some text stays old until you reload the page:
@@ -689,7 +689,7 @@ If do you will use this option, you need to enable `jitCompilation` option.
   Set `false` to always reload the page. This is also needed if your app or a library accepts the updates of locale files itself, such as with `import.meta.hot.accept('./locales/en.json', ...)`, as Vite does not call it otherwise.
 
 > [!NOTE]
-> This works on Vite only.
+> This works on Vite only. With `experimental.bundledDev` of Vite, the page is also reloaded if another locale file or an `<i18n>` block imports the file. If they get its messages with `import()`, `import.meta.glob` or through another module, their text stays old until you reload the page.
 
 ### `transformI18nBlock`
 

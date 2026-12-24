@@ -37,15 +37,26 @@ const LOCALES: Record<string, string> = {
   'dynamic.ts': 'export default async () => ({ dynamic: "dynamic" })',
   'shared.json5': '{ shared: "shared" }',
   'import.ts': "import shared from './shared.json5'\nexport default { ...shared }",
+  'import-dynamic.ts':
+    "const { default: shared } = await import('./shared.json5')\nexport default { ...shared }",
+  'import-glob.ts':
+    "const files = import.meta.glob('./shared*.json5', { eager: true, import: 'default' })\nexport default { ...files['./shared.json5'] }",
+  'import-helper.ts': "import { base } from '../helper'\nexport default { ...base }",
+  'import-indirect.ts':
+    "import glob from './import-glob'\nimport helper from './import-helper'\nexport default { ...glob, ...helper }",
+  'import-type.ts': "import type shared from './shared.json5'\nexport default {} as typeof shared",
+  'import-typeof.ts': "import shared from './shared.json5'\nexport default {} as typeof shared",
   'import-text.yaml': "text: I don't import shared from './shared.json5'"
 }
 const IMPORT_SHARED = "import shared from '@/locales/shared.json5'"
-const block = (imports: string) => `<template><p /></template>
+const block = (imports: string, messages = '{ ...shared }') => `<template><p /></template>
 <i18n lang="ts" locale="en">
 ${imports}
-export default { ...shared }
+export default ${messages}
 </i18n>
 `
+const BLOCKS = ['Block', 'NoImport', 'TypeImport']
+const blockUrl = (name: string) => `/src/${name}.vue?vue&type=i18n&index=0&lang.ts`
 const BUNDLE = '\0@intlify/unplugin-vue-i18n/messages'
 
 function write(path: string, content: string) {
@@ -65,7 +76,7 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
   // a dev server with a page that imports the bundle, which imports all the locale files
   async function start(
     options: PluginOptions = {},
-    config: { base?: string; server?: object } = {}
+    config: { base?: string; server?: object; experimental?: object } = {}
   ) {
     const root = fs.realpathSync(fs.mkdtempSync(join(os.tmpdir(), 'unplugin-vue-i18n-hmr-')))
     cleanups.push(() => fs.rmSync(root, { recursive: true, force: true }))
@@ -76,13 +87,28 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
       join(root, 'src/main.ts'),
       "import messages from '@intlify/unplugin-vue-i18n/messages'\nconsole.log(messages)\n"
     )
+    write(
+      join(root, 'src/helper.ts'),
+      "import './store'\nimport shared from './locales/shared.json5'\nexport const base = { ...shared }\n"
+    )
+    write(join(root, 'src/store.ts'), 'import.meta.hot.accept()\n')
     write(join(root, 'src/Block.vue'), block(IMPORT_SHARED))
     write(join(root, 'src/NoImport.vue'), block(''))
+    write(
+      join(root, 'src/TypeImport.vue'),
+      block("import type shared from '@/locales/shared.json5'", '{} as typeof shared')
+    )
+
+    // these import the blocks and accept the updates, as `@vitejs/plugin-vue` does in the code of the SFC
+    for (const name of BLOCKS) {
+      write(join(root, `src/${name}.ts`), `import '${blockUrl(name)}'\nimport.meta.hot.accept()\n`)
+    }
 
     const createServer = CREATE_SERVERS[process.env.TEST_VITE_TYPE || 'vite8']
     const server = await createServer({
       root,
       base: config.base,
+      experimental: config.experimental,
       configFile: false,
       logLevel: 'silent',
       resolve: { alias: { '@': join(root, 'src') } },
@@ -93,7 +119,8 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
       ]
     })
     cleanups.unshift(() => server.close())
-    await server.listen()
+    // the bundled dev server would build the page here, and the tests only need the code of the modules
+    if (!config.experimental) await server.listen()
 
     const { client, ssr } = server.environments
     const load = async (environment: Environment, url: string) =>
@@ -108,8 +135,8 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
       return { bundle, locales: Object.fromEntries(names.map((name, i) => [name, locales[i]])) }
     }
 
-    // the HMR payloads that the server sends to the page for a change to a locale file
-    async function hmrFor(name: string): Promise<string[]> {
+    // the HMR payloads that the server sends to the page for a change to a file, by its path from the locale files
+    async function hmrFor(name: string, event = 'change'): Promise<string[]> {
       const send = client.hot.send
       const payloads: string[] = []
       let done = () => {}
@@ -124,7 +151,7 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
         return send.apply(client.hot, args)
       }
       try {
-        server.watcher.emit('change', join(root, 'src/locales', name))
+        server.watcher.emit(event, join(root, 'src/locales', name))
         await Promise.race([sent, new Promise(resolve => setTimeout(resolve, 5000))])
       } finally {
         client.hot.send = send
@@ -148,9 +175,10 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
 
   test('a locale file accepts its own update, unless it exports a function', async () => {
     const { client, hmrFor } = await start()
-    const names = Object.keys(LOCALES)
+    const names = Object.keys(LOCALES).filter(name => name !== 'dynamic.ts')
     expect(hotModules(client)).toEqual(['bundle', ...names])
-    for (const name of names.filter(name => name !== 'dynamic.ts')) {
+    const imported = ['shared.json5', 'import-glob.ts', 'import-helper.ts']
+    for (const name of names.filter(name => !imported.includes(name))) {
       expect(await hmrFor(name)).toEqual([`update /src/locales/${name}`])
     }
     expect(await hmrFor('dynamic.ts')).toEqual(['full-reload'])
@@ -165,24 +193,66 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
     expect(code).toContain('__intlifyCreateHotContext("/src/locales/en.json")')
   })
 
-  // such a file cannot accept its own update on the page, as the importing module also has its messages
-  test('a locale file that another one or an `<i18n>` block imports is registered', async () => {
+  test('the locale files and `<i18n>` blocks that import a changed file are also updated', async () => {
     // the import can also come from `transformI18nBlock`
-    const { client, loadClient } = await start({
+    const { loadClient, hmrFor } = await start({
       transformI18nBlock: source => {
         const code = String(source)
         return code.includes('import') ? code : `${IMPORT_SHARED}\n${code}`
       }
     })
-    const registered = /SetImports\("[^"]+", \["[^"]*\/src\/locales\/shared\.json5"\]\)/
-    expect(client.locales['import.ts']).toMatch(registered)
-    for (const name of ['Block', 'NoImport']) {
-      const url = `/src/${name}.vue?vue&type=i18n&index=0&lang.ts`
-      expect(await loadClient(url)).toMatch(registered)
-    }
-    // only a message that looks like an import
-    expect(client.locales['import-text.yaml']).not.toContain('SetImports')
+    const urls = ['/src/helper.ts', ...BLOCKS.flatMap(name => [`/src/${name}.ts`, blockUrl(name)])]
+    for (const url of urls) await loadClient(url)
+    const updates = (await hmrFor('shared.json5')).map(update => update.replace(/\?.*/, ''))
+    // not the files that import only the types
+    expect(updates.sort()).toEqual(
+      [
+        ...[
+          'shared.json5',
+          'import.ts',
+          'import-dynamic.ts',
+          'import-glob.ts',
+          'import-helper.ts',
+          'import-indirect.ts'
+        ].map(name => `/src/locales/${name}`),
+        '/src/Block.ts',
+        '/src/NoImport.ts'
+      ]
+        .map(path => `update ${path}`)
+        .sort()
+    )
   })
+
+  test('the locale files that import an updated locale file are also updated', async () => {
+    const { loadClient, hmrFor } = await start()
+    for (const url of ['/src/helper.ts', '/src/store.ts']) await loadClient(url)
+    const updates = (...names: string[]) => names.map(name => `update /src/locales/${name}`)
+
+    // the change of another module that the locale file imports
+    expect(await hmrFor('../helper.ts')).toEqual(updates('import-helper.ts', 'import-indirect.ts'))
+    // but not of one that accepts the update itself
+    expect(await hmrFor('../store.ts')).toEqual(['update /src/store.ts'])
+    // a file that the glob of the locale file matches is added or removed
+    for (const event of ['add', 'unlink']) {
+      expect(await hmrFor('shared-2.json5', event)).toEqual(
+        updates('import-glob.ts', 'import-indirect.ts')
+      )
+    }
+  })
+
+  // Vite does not call `hotUpdate` for it, so the page finds the importing files itself
+  test.skipIf(process.env.TEST_VITE_TYPE === 'vite6')(
+    'the bundled dev server registers the imports of a locale file on the page',
+    async () => {
+      const { client } = await start({}, { experimental: { bundledDev: true } })
+      const importsOf = (name: string) =>
+        client.locales[name].match(/^\w+SetImports\("[^"]+", (.+)\)$/m)?.[1]
+      expect(importsOf('import.ts')).toMatch(/^\["[^"]*\/src\/locales\/shared\.json5"\]$/)
+      expect(importsOf('import-type.ts')).toBe('[]')
+      // only a message that looks like an import
+      expect(importsOf('import-text.yaml')).toBeUndefined()
+    }
+  )
 
   test('the page is reloaded with `hmr: false`', async () => {
     const { client, hmrFor } = await start({ hmr: false })

@@ -629,12 +629,21 @@ async function generateBundleResources(
 
   return `const isObject = (item) => item && typeof item === 'object' && !Array.isArray(item);
 
+// a message is an object, too, as it is compiled
+const isMessage = (item) => (item.t === 0 || item.type === 0) && ('b' in item || 'body' in item);
+
 const mergeDeep = (target, ...sources) => {
   for (const source of sources) {
     if (isObject(target) && isObject(source)) {
       for (const key in source) {
         if (isObject(source[key])) {
-          if (!target[key]) target[key] = {};
+          if (!isObject(target[key])) {
+            target[key] = {};
+          } else if (isMessage(target[key]) && isMessage(source[key])) {
+            // the text of the later file is used. Nested messages of the key are kept
+            delete target[key].b;
+            delete target[key].body;
+          }
           mergeDeep(target[key], source[key]);
         } else {
           target[key] = source[key];

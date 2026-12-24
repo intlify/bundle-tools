@@ -143,6 +143,14 @@ describe('replaceMessages', () => {
     expect(composers.map(({ t }) => t('hi'))).toEqual(['newer', 'newer'])
   })
 
+  // Vite also sends the update for each changed file that this one imports
+  test('ignores an update that is already done', () => {
+    const { t } = i18nWith({ en: load({ hi: 'old' }) })
+    const messages = load({ hi: 'new' })
+    for (let i = 0; i < 2; i++) expect(hmr.replaceMessages(PATH, messages)).toBeUndefined()
+    expect(t('hi')).toBe('new')
+  })
+
   test('gives the new messages to a component that is mounted later with the old ones', () => {
     const messages = load({ hi: 'old' })
     i18nWith(bundleOf(['en', messages]))

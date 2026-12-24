@@ -163,6 +163,7 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
       client: await loadAll(client),
       loadClient: (url: string) => load(client, url),
       loadSsr: () => loadAll(ssr),
+      edit: (name: string, content: string) => write(join(root, 'src/locales', name), content),
       hmrFor
     }
   }
@@ -240,17 +241,29 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
     }
   })
 
+  test('the page is not reloaded for an `<i18n>` block that nothing imports any longer', async () => {
+    const { loadClient, edit, hmrFor } = await start()
+    for (const url of ['/src/Block.ts', blockUrl('Block')]) await loadClient(url)
+    edit('../Block.ts', 'import.meta.hot.accept()\n')
+    await hmrFor('../Block.ts')
+    await loadClient('/src/Block.ts')
+    expect(await hmrFor('shared.json5')).not.toContain('full-reload')
+  })
+
   // Vite does not call `hotUpdate` for it, so the page finds the importing files itself
   test.skipIf(process.env.TEST_VITE_TYPE === 'vite6')(
-    'the bundled dev server registers the imports of a locale file on the page',
+    'the bundled dev server registers the imports of a locale file and an `<i18n>` block on the page',
     async () => {
-      const { client } = await start({}, { experimental: { bundledDev: true } })
-      const importsOf = (name: string) =>
-        client.locales[name].match(/^\w+SetImports\("[^"]+", (.+)\)$/m)?.[1]
-      expect(importsOf('import.ts')).toMatch(/^\["[^"]*\/src\/locales\/shared\.json5"\]$/)
-      expect(importsOf('import-type.ts')).toBe('[]')
+      const { client, loadClient, edit } = await start({}, { experimental: { bundledDev: true } })
+      const importsOf = (code: string) => code.match(/^\w+SetImports\("[^"]+", (.+)\)$/m)?.[1]
+      const shared = /^\["[^"]*\/src\/locales\/shared\.json5"\]$/
+      expect(importsOf(client.locales['import.ts'])).toMatch(shared)
+      // without the alias, as only the bundler resolves it
+      edit('../Block.vue', block("import shared from './locales/shared.json5'"))
+      expect(importsOf(await loadClient(blockUrl('Block')))).toMatch(shared)
+      expect(importsOf(client.locales['import-type.ts'])).toBe('[]')
       // only a message that looks like an import
-      expect(importsOf('import-text.yaml')).toBeUndefined()
+      expect(importsOf(client.locales['import-text.yaml'])).toBeUndefined()
     }
   )
 

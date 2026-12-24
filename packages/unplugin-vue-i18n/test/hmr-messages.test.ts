@@ -98,6 +98,13 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
       join(root, 'src/TypeImport.vue'),
       block("import type shared from '@/locales/shared.json5'", '{} as typeof shared')
     )
+    // `junction` needs no privileges on Windows
+    write(join(root, 'linked/linked.yaml'), 'linked: linked')
+    fs.symlinkSync(join(root, 'linked'), join(root, 'src/locales/linked'), 'junction')
+    write(
+      join(root, 'src/locales/import-linked.ts'),
+      "import linked from './linked/linked.yaml'\nexport default { ...linked }"
+    )
 
     // these import the blocks and accept the updates, as `@vitejs/plugin-vue` does in the code of the SFC
     for (const name of BLOCKS) {
@@ -238,6 +245,17 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
         updates('import-glob.ts', 'import-indirect.ts')
       )
     }
+  })
+
+  test('a locale file behind a symbolic link accepts its own update', async () => {
+    const { loadClient, hmrFor } = await start()
+    // its URL has the real path
+    await loadClient('/linked/linked.yaml')
+    await loadClient('/src/locales/import-linked.ts')
+    expect((await hmrFor('../../linked/linked.yaml')).sort()).toEqual([
+      'update /linked/linked.yaml',
+      'update /src/locales/import-linked.ts'
+    ])
   })
 
   // Vite does not call `hotUpdate` for it, so the page finds the importing files itself

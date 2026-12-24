@@ -107,8 +107,8 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
    * - vite with `vite:json` plugin (rollup-vite): legacy include/exclude path.
    * - vite without `vite:json` plugin (rolldown-vite, v8+): regex-based filter.
    *
-   * The returned wrapper composes `importedResources` so files discovered via
-   * static-import scanning continue to pass.
+   * The returned wrapper composes `importedResources` and `linkedResourcePaths`, so files
+   * discovered via static-import scanning and files behind symbolic links pass, too.
    */
   async function getFilter(): Promise<(val: string) => boolean> {
     if (_filter == null) {
@@ -123,7 +123,7 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         _filter = createFilter(...resolveIncludeExclude())
       }
     }
-    return (val: string) => _filter!(val) || importedResources.has(val)
+    return (val: string) => _filter!(val) || importedResources.has(val) || isLinkedResource(val)
   }
 
   /**
@@ -150,6 +150,10 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
   const getSfcParser = () => (vuePlugin ? getVueCompiler(vuePlugin).parse : parse)
 
   const resourcePaths = new Set<string>()
+  // The real paths of the resources that `include` reaches through a symbolic link, such as those of a
+  // workspace package in `node_modules`. Bundlers resolve links, so the id of such a resource is its
+  // real path, which `include` does not match (#779)
+  const linkedResourcePaths = new Set<string>()
   for (const inc of opts.include || []) {
     for (const resourcePath of globSync(inc, {
       ignore: opts.exclude,
@@ -157,8 +161,13 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
       absolute: true
     })) {
       resourcePaths.add(resourcePath)
+      const realPath = getRealPath(resourcePath)
+      if (realPath !== resourcePath) {
+        linkedResourcePaths.add(realPath)
+      }
     }
   }
+  const isLinkedResource = (path: string) => linkedResourcePaths.has(normalizeResourcePath(path))
 
   function result(code: string) {
     if (meta.framework === 'vite') {
@@ -214,7 +223,8 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
     compiler.options.module.rules.push({
       test: /\.(json5?|ya?ml)$/,
       type: 'javascript/auto',
-      include: resource => syncFilter(resource) || importedResources.has(resource)
+      include: resource =>
+        syncFilter(resource) || importedResources.has(resource) || isLinkedResource(resource)
     })
 
     // TODO:
@@ -390,7 +400,8 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
       if (_filter == null) {
         _filter = f
       }
-      const filterWithImported = (v: string) => f(v) || importedResources.has(v)
+      const filterWithImported = (v: string) =>
+        f(v) || importedResources.has(v) || isLinkedResource(v)
 
       const { filename, query } = parseVueRequest(id)
 
@@ -400,7 +411,7 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
       }
 
       // include imports by custom-blocks
-      let isResourcePath = resourcePaths.has(id)
+      let isResourcePath = resourcePaths.has(id) || isLinkedResource(id)
       if (!isResourcePath && 'issuerPath' in query) {
         isResourcePath = resourcePaths.has(query.issuerPath!)
       }
@@ -739,6 +750,15 @@ function getVirtualId(id: string, framework: UnpluginContextMeta['framework'] = 
 
 function asVirtualId(id: string, framework: UnpluginContextMeta['framework'] = 'vite') {
   return framework === 'vite' ? VIRTUAL_PREFIX + id : id
+}
+
+/** The path that bundlers use as the id of a file. A broken link has none, and is left to the bundler */
+function getRealPath(path: string): string {
+  try {
+    return normalizeResourcePath(fs.realpathSync.native(path))
+  } catch {
+    return path
+  }
 }
 
 function readFile(path: string): string {

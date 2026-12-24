@@ -9,7 +9,6 @@ import { assign, generateCodeFrame, isEmptyObject } from '@intlify/shared'
 import { createFilter } from '@rollup/pluginutils'
 import createDebug from 'debug'
 import { genImport, genSafeVariableName } from 'knitwork'
-import { findStaticImports } from 'mlly'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import { dirname, parse as parsePath, resolve } from 'node:path'
@@ -38,6 +37,12 @@ import type { ViteHookContext } from './hmr'
 const INTLIFY_BUNDLE_IMPORT_ID = '@intlify/unplugin-vue-i18n/messages'
 const VIRTUAL_PREFIX = '\0'
 
+// Marks the import of a JSON, JSON5 or YAML file in a locale file or an `<i18n>` block, so that the
+// file is compiled although `include` does not match it (#787, #793). Other imports of the same file,
+// such as in the app, stay as they are
+const IMPORTED_QUERY = '?intlify-imported'
+const importedRE = /[?&]intlify-imported\b/
+
 const supportedFileExtensionsRE = /\.(?:json5?|ya?ml|[c|m]?[j|t]s)$/
 const RE_SFC_I18N_CUSTOM_BLOCK = /\?vue&type=i18n/
 const RE_SFC_I18N_WEBPACK_CUSTOM_BLOCK = /blockType=i18n/
@@ -64,7 +69,6 @@ type PluginCtx = {
 }
 
 export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta): UnpluginOptions {
-  const importedResources = new Set<string>()
   // the ids of the locale files and `<i18n>` blocks that a page of the Vite dev server has loaded
   const locales = new Set<string>()
 
@@ -107,8 +111,7 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
    * - vite with `vite:json` plugin (rollup-vite): legacy include/exclude path.
    * - vite without `vite:json` plugin (rolldown-vite, v8+): regex-based filter.
    *
-   * The returned wrapper composes `importedResources` and `linkedResourcePaths`, so files
-   * discovered via static-import scanning and files behind symbolic links pass, too.
+   * The returned wrapper composes `linkedResourcePaths`, so files behind symbolic links pass, too.
    */
   async function getFilter(): Promise<(val: string) => boolean> {
     if (_filter == null) {
@@ -123,7 +126,7 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         _filter = createFilter(...resolveIncludeExclude())
       }
     }
-    return (val: string) => _filter!(val) || importedResources.has(val) || isLinkedResource(val)
+    return (val: string) => _filter!(val) || isLinkedResource(val)
   }
 
   /**
@@ -220,19 +223,20 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
       })
 
     // NOTE: avoid further transformation after i18n resources have been transformed into javascript.
-    compiler.options.module.rules.push({
-      test: /\.(json5?|ya?ml)$/,
-      type: 'javascript/auto',
-      include: resource =>
-        syncFilter(resource) || importedResources.has(resource) || isLinkedResource(resource)
-    })
-    // The same for the files of `<i18n src>` blocks, which `include` does not need to match (#792).
-    // This also covers `<i18n lang="json">` with `experimentalInlineMatchResource` of vue-loader,
-    // which makes it a JSON module (`App.vue.json`)
-    compiler.options.module.rules.push({
-      resourceQuery: RE_SFC_I18N_WEBPACK_CUSTOM_BLOCK,
-      type: 'javascript/auto'
-    })
+    compiler.options.module.rules.push(
+      {
+        test: /\.(json5?|ya?ml)$/,
+        type: 'javascript/auto',
+        include: resource => syncFilter(resource) || isLinkedResource(resource)
+      },
+      // The same for the files of `<i18n src>` blocks, which `include` does not need to match (#792).
+      // This also covers `<i18n lang="json">` with `experimentalInlineMatchResource` of vue-loader,
+      // which makes it a JSON module (`App.vue.json`)
+      { resourceQuery: RE_SFC_I18N_WEBPACK_CUSTOM_BLOCK, type: 'javascript/auto' },
+      // The same for the files that locale files and blocks import. The config of the user can have
+      // a rule that reads these formats with `type: 'json'` and its own `parse` function
+      { resourceQuery: importedRE, type: 'javascript/auto', parser: { parse: null } }
+    )
 
     // TODO:
     //  HMR for webpack/rspack
@@ -407,8 +411,7 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
       if (_filter == null) {
         _filter = f
       }
-      const filterWithImported = (v: string) =>
-        f(v) || importedResources.has(v) || isLinkedResource(v)
+      const filter = (v: string) => f(v) || isLinkedResource(v)
 
       const { filename, query } = parseVueRequest(id)
 
@@ -423,10 +426,15 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         return true
       }
 
+      // a file that a locale file or a custom block imports
+      if (importedRE.test(id)) {
+        return true
+      }
+
       // locale resource
       return (
         supportedFileExtensionsRE.test(filename) &&
-        filterWithImported(filename) &&
+        filter(filename) &&
         (resourcePaths.has(id) || isLinkedResource(id))
       )
     },
@@ -441,25 +449,25 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
       const path = id.replace(/\?v=[\w.-]+$/, '')
 
       const filter = await getFilter()
-      if (filter(path)) {
-        const imports = findStaticImports(code)
-        for (const p of imports) {
-          const res = resolve(dirname(path), p.specifier)
-          importedResources.add(res)
-        }
-      }
+      const transformImport = (source: string, isMessages: boolean) =>
+        markImport(source, isMessages, filename, filter)
+      // a file that a locale file or an `<i18n>` block imports
+      const isImported = importedRE.test(id)
+      // On webpack and rspack, another loader, such as `yaml-loader`, can have changed its code
+      if (isImported && meta.framework !== 'vite') code = readFile(filename)
 
       const context = this as ViteHookContext
       const hmr = ctx.hmr && isClient(context)
 
       // virtual @intlify/unplugin-vue-i18n/messages
-      if (!query.vue && supportedFileExtensionsRE.test(path) && filter(path)) {
+      if (!query.vue && (isImported || (supportedFileExtensionsRE.test(path) && filter(path)))) {
         langInfo = parsePath(filename).ext as SFCLangFormat
 
         const generate = getGenerator(langInfo)
         const parseOptions = getOptions(filename, ctx, query, {
           ...opts,
-          transformI18nBlock: undefined
+          transformI18nBlock: undefined,
+          transformImport
         })
 
         debug('parseOptions', parseOptions)
@@ -508,7 +516,8 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         const parseOptions = getOptions(filename, ctx, query, {
           ...opts,
           allowDynamic: false,
-          transformI18nBlock: undefined
+          transformI18nBlock: undefined,
+          transformImport
         })
         debug('parseOptions', parseOptions)
 
@@ -776,6 +785,26 @@ function getRealPath(path: string): string {
   } catch {
     return path
   }
+}
+
+/**
+ * Mark the import of a JSON, JSON5 or YAML file that `include` does not match, see `IMPORTED_QUERY`
+ *
+ * @param source - The source of the import
+ * @param isMessages - Whether the import is only used as messages
+ * @param importer - The path of the importing file
+ * @param filter - Whether `include` matches a file
+ */
+function markImport(
+  source: string,
+  isMessages: boolean,
+  importer: string,
+  filter: (path: string) => boolean
+): string {
+  const format = source.match(/^\.\.?\/.*\.(json5?|ya?ml)$/)?.[1]
+  // Bundlers can read JSON, so leave it to them if it is also used as data, such as `pkg.version`
+  if (!format || (format === 'json' && !isMessages)) return source
+  return filter(getRealPath(resolve(dirname(importer), source))) ? source : source + IMPORTED_QUERY
 }
 
 function readFile(path: string): string {

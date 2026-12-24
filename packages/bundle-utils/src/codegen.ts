@@ -53,6 +53,15 @@ export interface CodeGenOptions {
   jit?: boolean
   minify?: boolean
   transformI18nBlock?: (source: string | Buffer) => string
+  /**
+   * Change the source of a default import, only for JS and TS
+   *
+   * @param source - The source of the import
+   * @param isMessages - Whether the import is only used as messages, such as `...shared` and
+   *   `{ shared }`, and not as data, such as `pkg.version`
+   * @returns The new source
+   */
+  transformImport?: (source: string, isMessages: boolean) => string
   onWarn?: (msg: string) => void
   onError?: (
     msg: string,

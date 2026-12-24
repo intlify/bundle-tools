@@ -301,6 +301,19 @@ About details, See the [here](https://vue-i18n.intlify.dev/guide/advanced/optimi
 
   The i18n custom blocks are always compiled, including the files that they load with `src`. This option does not need to match them.
 
+  A `js` or `ts` resource, or an i18n custom block with `lang="js"` or `lang="ts"`, can import messages from a `json`, `json5`, `yaml` or `yml` file with a relative path. This file is compiled, too, even if this option does not match it or `exclude` matches it:
+
+  ```js
+  import shared from '../shared/en.json5'
+
+  export default {
+    ...shared,
+    hello: 'Hello, {name}!'
+  }
+  ```
+
+  A `json` file is compiled only if the import is used just as messages, such as `...shared` or `{ shared }`, and not as data, such as `pkg.version` of a `package.json`. The `js` and `ts` files that a resource imports are compiled only if this option matches them.
+
   Resources in a linked folder, such as a workspace package in `node_modules`, are matched by the path that goes through the link, also in `exclude`. Point to the folder of the locale files (e.g. `node_modules/@my/locales/lang/**`), as a pattern for the whole package also matches its `package.json`.
 
 > [!WARNING]

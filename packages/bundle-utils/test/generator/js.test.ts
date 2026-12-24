@@ -208,3 +208,45 @@ test('export default with parentheses', () => {
   expect(validateSyntax(code)).toBe(true)
   expect(code).toContain('_normalize(["hello"])')
 })
+
+describe(`'transformImport' option`, () => {
+  const transformImport = (source: string, isMessages: boolean) =>
+    `${source}?${isMessages ? 'messages' : 'other'}`
+
+  test.each([
+    ['...shared', 'messages'],
+    ['shared', 'messages'],
+    ['common: shared', 'messages'],
+    ["shared: 'a message'", 'other'],
+    ['...shared, max: shared.max', 'other']
+  ])('{ %s }', (messages, usage) => {
+    const { code } = generate(
+      `import shared from './shared.json' with { type: 'json' }\nexport default { ${messages} }`,
+      { transformImport }
+    )
+    expect(code).toContain(
+      `import shared from "./shared.json?${usage}" with { type: 'json' }\nconst resource`
+    )
+  })
+
+  test('changes only default imports', () => {
+    const imports = `import { a } from './a.json'
+import * as b from './b.json'
+import c, { d } from './c.json'
+import './e.json'`
+    const { code } = generate(`${imports}\nexport default { a, b, c, d }`, { transformImport })
+    expect(code).toContain(imports)
+  })
+
+  test('changes the imports of a function', () => {
+    const { code } = generate(
+      `/* 日本語 🎉 */ import a from './a.json'
+import b from './b.json'
+export default () => ({ ...a, b: b.b })`,
+      { allowDynamic: true, transformImport }
+    )
+    expect(code).toBe(`/* 日本語 🎉 */ import a from "./a.json?messages"
+import b from "./b.json?other"
+export default () => ({ ...a, b: b.b })`)
+  })
+})

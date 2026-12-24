@@ -34,7 +34,6 @@
     "debug": "^4.3.3",
     "defu": "^6.1.4",
     "knitwork": "^1.2.0",
-    "mlly": "^1.2.0",
     "pathe": "^2.0.3",
     "picocolors": "^1.0.0",
     "tinyglobby": "^0.2.15",

@@ -14,7 +14,7 @@ import {
   mapLinesColumns
 } from './codegen'
 
-import type { Node } from 'oxc-parser'
+import type { Node, Program } from 'oxc-parser'
 import type { RawSourceMap } from 'source-map-js'
 import type { CodeGenerator, CodeGenFunction, CodeGenOptions, CodeGenResult } from './codegen'
 
@@ -63,6 +63,7 @@ export function generate(
     throw createOxcParseError(errors, value, _options)
   }
 
+  const imports = transformImports(value, ast, _options)
   const exportResult = scanAst(ast)
   if (!_options.allowDynamic) {
     if (!exportResult) {
@@ -89,13 +90,16 @@ export function generate(
        */
       return {
         ast,
-        code: value,
+        code: [...imports].reduceRight(
+          (code, [{ start, end }, statement]) => code.slice(0, start) + statement + code.slice(end),
+          value
+        ),
         map: _options.inSourceMap
       }
     }
   }
 
-  const codeMaps = _generate(generator, ast, _options)
+  const codeMaps = _generate(generator, ast, imports, _options)
 
   const { code, map } = generator.context()
   // prettier-ignore
@@ -133,9 +137,52 @@ function scanAst(ast: Node) {
   return false
 }
 
+/** Get the new code of the import statements whose source `transformImport` changes */
+function transformImports(
+  source: string,
+  ast: Program,
+  { transformImport }: CodeGenOptions
+): Map<Node, string> {
+  const statements = new Map<Node, string>()
+  if (!transformImport || !ast.body.some(({ type }) => type === 'ImportDeclaration')) {
+    return statements
+  }
+
+  // whether each variable is only used as messages
+  const messages = new Map<string, boolean>()
+  walk(ast, {
+    enter(node, parent) {
+      if (node.type === 'ImportDeclaration') this.skip()
+      if (node.type !== 'Identifier') return
+      // the name of a property is not a variable: `{ shared: 'a message' }` and `messages.shared`
+      if (parent?.type === 'Property' && !parent.computed && parent.value !== node) return
+      if (parent?.type === 'MemberExpression' && !parent.computed && parent.object !== node) return
+
+      const isMessages =
+        parent?.type === 'SpreadElement' || (parent?.type === 'Property' && parent.value === node)
+      messages.set(node.name, isMessages && messages.get(node.name) !== false)
+    }
+  })
+
+  for (const node of ast.body) {
+    if (node.type !== 'ImportDeclaration' || node.specifiers.length !== 1) continue
+    const [{ type, local }] = node.specifiers
+    if (type !== 'ImportDefaultSpecifier') continue
+
+    const { value, start, end } = node.source
+    const newValue = transformImport(value, messages.get(local.name) === true)
+    if (newValue !== value) {
+      const [before, after] = [source.slice(node.start, start), source.slice(end, node.end)]
+      statements.set(node, before + JSON.stringify(newValue) + after)
+    }
+  }
+  return statements
+}
+
 function _generate(
   generator: CodeGenerator,
   node: Node,
+  imports: Map<Node, string>,
   options: CodeGenOptions = {}
 ): Map<string, RawSourceMap> {
   const propsCountStack = [] as number[]
@@ -169,7 +216,7 @@ function _generate(
           break
         case 'ImportDeclaration':
           // @ts-expect-error mismatching types
-          generator.push(options.source?.slice(node.start, node.end))
+          generator.push(imports.get(node) ?? options.source?.slice(node.start, node.end))
           generator.newline()
           break
         case 'VariableDeclaration':

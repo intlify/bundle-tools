@@ -46,7 +46,9 @@ const LOCALES: Record<string, string> = {
     "import glob from './import-glob'\nimport helper from './import-helper'\nexport default { ...glob, ...helper }",
   'import-type.ts': "import type shared from './shared.json5'\nexport default {} as typeof shared",
   'import-typeof.ts': "import shared from './shared.json5'\nexport default {} as typeof shared",
-  'import-text.yaml': "text: I don't import shared from './shared.json5'"
+  'import-text.yaml': "text: I don't import shared from './shared.json5'",
+  // `include` does not match the file that this one imports
+  'import-outside.ts': "import outside from '../outside.json'\nexport default { ...outside }"
 }
 const IMPORT_SHARED = "import shared from '@/locales/shared.json5'"
 const block = (imports: string, messages = '{ ...shared }') => `<template><p /></template>
@@ -92,6 +94,7 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
       "import './store'\nimport shared from './locales/shared.json5'\nexport const base = { ...shared }\n"
     )
     write(join(root, 'src/store.ts'), 'import.meta.hot.accept()\n')
+    write(join(root, 'src/outside.json'), '{ "outside": "outside" }')
     write(join(root, 'src/Block.vue'), block(IMPORT_SHARED))
     write(join(root, 'src/NoImport.vue'), block(''))
     write(
@@ -210,6 +213,16 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
     expect(code).toContain('from "/app/@vite/client"')
     expect(code).toContain('from "/app/@id/__x00__@intlify/unplugin-vue-i18n/hmr"')
     expect(code).toContain('__intlifyCreateHotContext("/src/locales/en.json")')
+  })
+
+  test('an imported file that `include` does not match accepts its own update', async () => {
+    const { loadClient, hmrFor } = await start()
+    const url = '/src/outside.json?intlify-imported'
+    expect(await loadClient(url)).toContain(`__intlifyCreateHotContext("${url}")`)
+    expect((await hmrFor('../outside.json')).sort()).toEqual([
+      'update /src/locales/import-outside.ts',
+      `update ${url}`
+    ])
   })
 
   test('the locale files and `<i18n>` blocks that import a changed file are also updated', async () => {

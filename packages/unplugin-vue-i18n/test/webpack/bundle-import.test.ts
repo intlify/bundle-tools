@@ -1,7 +1,7 @@
 import type { MessageCompilerContext } from '@intlify/core-base'
 import { compile, createMessageContext } from '@intlify/core-base'
 import { resolve } from 'node:path'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { bundleAndRun, bundleWebpack } from '../utils'
 ;[
   {
@@ -23,4 +23,25 @@ import { bundleAndRun, bundleWebpack } from '../utils'
       expect(fn(createMessageContext({ named: { n: 3 } }))).toEqual(`3 apples`)
     })
   })
+})
+
+test('warns when no locale resources match `include`', async () => {
+  const spyConsoleWarn = vi.spyOn(global.console, 'warn').mockImplementation(() => {})
+  try {
+    const { exports: messages } = await bundleAndRun(
+      '@intlify/unplugin-vue-i18n/messages',
+      bundleWebpack,
+      {
+        input: './fixtures/bundle-messages.ts',
+        include: [resolve(__dirname, '../fixtures/no-locales/**')]
+      }
+    )
+    expect(Object.keys(messages)).toEqual([])
+    expect(spyConsoleWarn).toHaveBeenCalledWith(
+      expect.anything(),
+      '`@intlify/unplugin-vue-i18n/messages` is imported, but no locale resources match `include`'
+    )
+  } finally {
+    spyConsoleWarn.mockRestore()
+  }
 })

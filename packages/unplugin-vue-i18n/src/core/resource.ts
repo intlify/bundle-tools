@@ -336,6 +336,12 @@ export function resourcePlugin(
             ]
           }
           resourcePaths = resourcePaths.filter((el, pos) => resourcePaths.indexOf(el) === pos)
+          // Say why the bundle is empty, for example because of a typo in `include`
+          if (!resourcePaths.some(path => RE_RESOURCE_FORMAT.test(path))) {
+            warn(
+              `\`${INTLIFY_BUNDLE_IMPORT_ID}\` is imported, but no locale resources match \`include\``
+            )
+          }
           // This bundle takes only JSON / YAML resources on v11, so JS / TS files under `include`
           // are left out of it. Say so once, rather than leaving them out without a word (#503)
           if (!warnedScriptResources) {

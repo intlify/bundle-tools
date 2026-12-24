@@ -1,10 +1,12 @@
 import rspack from '@rspack/core'
 import vue from '@vitejs/plugin-vue'
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { createServer as createServer6 } from 'rollup-vite'
 import { createServer as createServer8 } from 'vite'
+import { VueLoaderPlugin } from 'vue-loader'
 import webpack from 'webpack'
 import { afterEach, describe, expect, test } from 'vitest'
 import rspackPlugin from '../src/rspack'
@@ -145,21 +147,22 @@ describe.skipIf(!isTestFramework('vite'))('messages bundle on vite', () => {
   })
 })
 
-describe.skipIf(isTestFramework('vite'))('messages bundle on webpack and rspack', () => {
-  test('rebuilds the bundle on an edit to a locale', { timeout: 60_000 }, async () => {
-    const { base, root, locales, json } = createMonorepo()
-    bases.push(base)
-    const output = join(base, 'dist')
+describe.skipIf(isTestFramework('vite'))('webpack and rspack in watch mode', () => {
+  const vueLoader = createRequire(import.meta.url).resolve('vue-loader')
+
+  // whether a new build has the change that `edit` makes
+  async function rebuilds(root: string, include: string[], edit: () => void): Promise<boolean> {
+    const output = join(root, 'dist')
     const rspackLike = isTestFramework('rspack')
     const compile = (rspackLike ? rspack : webpack) as unknown as (options: object) => Compiler
-    const plugin = (rspackLike ? rspackPlugin : webpackPlugin)({ include: [join(locales, '**')] })
     const compiler = compile({
       mode: 'development',
       devtool: false,
       context: root,
       entry: './src/main.js',
       output: { path: output, filename: 'bundle.js' },
-      plugins: [plugin]
+      module: { rules: [{ test: /\.vue$/, loader: vueLoader }] },
+      plugins: [new VueLoaderPlugin(), (rspackLike ? rspackPlugin : webpackPlugin)({ include })]
     })
     const bundles: string[] = []
     const watching = compiler.watch({ poll: 50, aggregateTimeout: 50 }, (err, stats) => {
@@ -172,10 +175,45 @@ describe.skipIf(isTestFramework('vite'))('messages bundle on webpack and rspack'
       expect(bundles[0]).toContain(OLD)
       // let the watcher start before the edit
       await new Promise(resolve => setTimeout(resolve, 500))
-      write(json, JSON.stringify({ actions: { hello: NEW } }))
-      expect(await waitFor(() => bundles.some(code => code.includes(NEW)), 10_000)).toBe(true)
+      edit()
+      return await waitFor(() => bundles.some(code => code.includes(NEW)), 10_000)
     } finally {
       await new Promise<void>(resolve => watching.close(() => resolve()))
     }
+  }
+
+  test('rebuilds the bundle on an edit to a locale', { timeout: 60_000 }, async () => {
+    const { base, root, locales, json } = createMonorepo()
+    bases.push(base)
+    const edit = () => write(json, JSON.stringify({ actions: { hello: NEW } }))
+    expect(await rebuilds(root, [join(locales, '**')], edit)).toBe(true)
   })
+
+  test.each(['src/App.vue', 'locales/en.json'])(
+    'rebuilds the `<i18n>` block on an edit to %s',
+    { timeout: 60_000 },
+    async file => {
+      const root = fs.realpathSync(fs.mkdtempSync(join(os.tmpdir(), 'unplugin-vue-i18n-watch-')))
+      bases.push(root)
+      write(join(root, 'src/main.js'), `import App from './App.vue'\nexport default App\n`)
+      write(
+        join(root, 'src/App.vue'),
+        `<script>
+export default {}
+</script>
+
+<i18n>
+{ "en": { "inline": "${OLD}" } }
+</i18n>
+
+<i18n src="../locales/en.json" locale="en"></i18n>
+`
+      )
+      write(join(root, 'locales/en.json'), `{ "src": "${OLD}" }\n`)
+      const path = join(root, file)
+      const edit = () => write(path, fs.readFileSync(path, 'utf8').replace(OLD, NEW))
+      const include = [join(root, 'locales/**'), join(root, 'src/App.vue')]
+      expect(await rebuilds(root, include, edit)).toBe(true)
+    }
+  )
 })

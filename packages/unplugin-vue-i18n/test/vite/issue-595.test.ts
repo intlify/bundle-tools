@@ -4,8 +4,8 @@ import { expect, test } from 'vitest'
 import { bundleAndRun, bundleVite } from '../utils'
 
 // https://github.com/intlify/bundle-tools/issues/595
-// Vite 8 virtualizes lang=json5 SFC blocks; sidecar src must resolve
-// relative to the SFC directory (not cwd), and virtual ids must not use NUL.
+// The sidecar src must resolve relative to the SFC directory (not cwd), and its id must not contain NUL,
+// as Windows cannot open such a file.
 test('issue #595: SFC i18n sidecar with lang=json5 on Vite 8', async () => {
   const { module } = await bundleAndRun('nested/issue-595.vue', bundleVite)
   expect(module.__i18n).toBeDefined()

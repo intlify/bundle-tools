@@ -22,9 +22,9 @@ import type { PluginOptions } from '../types'
 import type { VueQuery } from '../vue'
 
 const INTLIFY_BUNDLE_IMPORT_ID = '@intlify/unplugin-vue-i18n/messages'
-// Use `virtual:` instead of Rollup's `\0` prefix — NUL bytes break WinAPI on Windows.
-// ref: https://github.com/intlify/bundle-tools/issues/595
-const VIRTUAL_PREFIX = 'virtual:'
+// Vite's `server.fs.strict: 'extended'` refuses ids that contain `:`, unless they start with `\0`.
+// Windows cannot open files with a NUL in their path (#595), but `load` always handles this id
+const VIRTUAL_PREFIX = '\0'
 const RE_RESOURCE_FORMAT = /\.(json5?|ya?ml|[c|m]?[j|t]s)$/
 const RE_SFC_I18N_CUSTOM_BLOCK = /\?vue&type=i18n/
 const RE_SFC_I18N_WEBPACK_CUSTOM_BLOCK = /blockType=i18n/

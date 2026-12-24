@@ -428,11 +428,14 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
 
       let langInfo = opts.defaultSFCLang
 
+      // On the dev server, Vite adds `?v=` to the ids of the JS and TS files in `node_modules`
+      const path = id.replace(/\?v=[\w.-]+$/, '')
+
       const filter = await getFilter()
-      if (filter(id)) {
+      if (filter(path)) {
         const imports = findStaticImports(code)
         for (const p of imports) {
-          const res = resolve(dirname(id), p.specifier)
+          const res = resolve(dirname(path), p.specifier)
           importedResources.add(res)
         }
       }
@@ -441,7 +444,7 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
       const hmr = ctx.hmr && isClient(context)
 
       // virtual @intlify/unplugin-vue-i18n/messages
-      if (!query.vue && supportedFileExtensionsRE.test(id) && filter(id)) {
+      if (!query.vue && supportedFileExtensionsRE.test(path) && filter(path)) {
         langInfo = parsePath(filename).ext as SFCLangFormat
 
         const generate = getGenerator(langInfo)

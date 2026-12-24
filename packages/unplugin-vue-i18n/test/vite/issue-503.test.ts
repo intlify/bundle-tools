@@ -43,6 +43,21 @@ test('warns once about JS / TS files under include that the messages bundle leav
   expect(warnings[0]).toContain('en-US.js')
 })
 
+test('warns only about the JS / TS files when include has no other files', async () => {
+  const { exports: messages } = await bundleAndRun(
+    '@intlify/unplugin-vue-i18n/messages',
+    bundleVite,
+    {
+      input: './fixtures/bundle-messages.ts',
+      strictMessage: false,
+      include: [resolve(__dirname, '../fixtures/locales/*.{js,ts}')]
+    }
+  )
+  expect(Object.keys(messages)).toEqual([])
+  expect(notBundledWarnings()).toHaveLength(1)
+  expect(spyConsoleWarn).toHaveBeenCalledTimes(1)
+})
+
 test('does not warn when include has only JSON / YAML files', async () => {
   await bundleAndRun('@intlify/unplugin-vue-i18n/messages', bundleVite, {
     input: './fixtures/bundle-messages.ts',

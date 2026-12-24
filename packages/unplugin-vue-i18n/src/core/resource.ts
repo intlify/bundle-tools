@@ -160,6 +160,7 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
       expandDirectories: false,
       absolute: true
     })) {
+      if (!canHaveMessages(resourcePath)) continue
       resourcePaths.add(resourcePath)
       const realPath = getRealPath(resourcePath)
       if (realPath !== resourcePath) {
@@ -767,6 +768,14 @@ function getVirtualId(id: string, framework: UnpluginContextMeta['framework'] = 
 
 function asVirtualId(id: string, framework: UnpluginContextMeta['framework'] = 'vite') {
   return framework === 'vite' ? VIRTUAL_PREFIX + id : id
+}
+
+/**
+ * The pattern of a folder in `include` also matches other files in it, such as a `README.md` or a
+ * `types.d.ts` (#803)
+ */
+function canHaveMessages(path: string): boolean {
+  return supportedFileExtensionsRE.test(path) && !/\.d\.[cm]?ts$/.test(path)
 }
 
 /** The path that bundlers use as the id of a file. A broken link has none, and is left to the bundler */

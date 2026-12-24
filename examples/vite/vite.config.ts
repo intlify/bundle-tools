@@ -38,6 +38,7 @@ export default defineConfig({
     vueI18n({
       include: path.resolve(__dirname, './src/locales/**'),
       optimizeTranslationDirective: true,
+      hmr: true,
       transformI18nBlock: transformI18nBlock
     })
   ]

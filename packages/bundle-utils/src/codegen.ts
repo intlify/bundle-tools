@@ -58,7 +58,7 @@ export interface CodeGenOptions {
    *
    * @param source - The source of the import
    * @param isMessages - Whether the import is only used as messages, such as `...shared` and
-   *   `{ shared }`, and not as data, such as `pkg.version`
+   *   `{ shared }` in the exported object, and not as data, such as `pkg.version`
    * @returns The new source
    */
   transformImport?: (source: string, isMessages: boolean) => string

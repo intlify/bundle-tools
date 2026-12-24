@@ -5,7 +5,7 @@
 import { isBoolean, isNumber, isString } from '@intlify/shared'
 import { generate as generateJavaScript } from 'escodegen'
 import { parseSync as parseJavaScript } from 'oxc-parser'
-import { walk } from 'oxc-walker'
+import { ScopeTracker, walk } from 'oxc-walker'
 import {
   createCodeGenerator,
   createOxcParseError,
@@ -14,7 +14,7 @@ import {
   mapLinesColumns
 } from './codegen'
 
-import type { Node, Program } from 'oxc-parser'
+import type { ImportDeclarationSpecifier, Node, Program } from 'oxc-parser'
 import type { RawSourceMap } from 'source-map-js'
 import type { CodeGenerator, CodeGenFunction, CodeGenOptions, CodeGenResult } from './codegen'
 
@@ -137,6 +137,16 @@ function scanAst(ast: Node) {
   return false
 }
 
+// The nodes from `export default` to the messages, also if it is a function that returns them
+const EXPORTED_NODE_TYPES: ReadonlySet<string> = new Set<Node['type']>([
+  'ArrayExpression',
+  'BlockStatement',
+  'ObjectExpression',
+  'Property',
+  'ReturnStatement',
+  'SpreadElement'
+])
+
 /** Get the new code of the import statements whose source `transformImport` changes */
 function transformImports(
   source: string,
@@ -148,35 +158,60 @@ function transformImports(
     return statements
   }
 
-  // whether each variable is only used as messages
+  // whether each variable is only used as messages of the exported object. An object elsewhere, such
+  // as `const config = { ...pkg }`, can be data
   const messages = new Map<string, boolean>()
+  const exported = new Set<Node>()
+  const scopeTracker = new ScopeTracker()
   walk(ast, {
+    scopeTracker,
     enter(node, parent) {
       if (node.type === 'ImportDeclaration') this.skip()
+      if (node.type === 'ExportDefaultDeclaration') exported.add(node)
+
+      const isExported = parent != null && exported.has(parent)
+      if (
+        isExported &&
+        (parent.type === 'ExportDefaultDeclaration' || EXPORTED_NODE_TYPES.has(node.type))
+      ) {
+        exported.add(node)
+      }
+
       if (node.type !== 'Identifier') return
       // the name of a property is not a variable: `{ shared: 'a message' }` and `messages.shared`
       if (parent?.type === 'Property' && !parent.computed && parent.value !== node) return
       if (parent?.type === 'MemberExpression' && !parent.computed && parent.object !== node) return
+      // nor is a parameter with the same name the import: `shared => shared.named('name')`
+      const declaration = scopeTracker.getDeclaration(node.name)
+      if (declaration && declaration.type !== 'Import') return
 
       const isMessages =
-        parent?.type === 'SpreadElement' || (parent?.type === 'Property' && parent.value === node)
+        isExported &&
+        (parent.type === 'SpreadElement' || (parent.type === 'Property' && parent.value === node))
       messages.set(node.name, isMessages && messages.get(node.name) !== false)
     }
   })
 
   for (const node of ast.body) {
     if (node.type !== 'ImportDeclaration' || node.specifiers.length !== 1) continue
-    const [{ type, local }] = node.specifiers
-    if (type !== 'ImportDefaultSpecifier') continue
+    const [specifier] = node.specifiers
+    if (!isDefaultImport(specifier)) continue
 
     const { value, start, end } = node.source
-    const newValue = transformImport(value, messages.get(local.name) === true)
+    const newValue = transformImport(value, messages.get(specifier.local.name) === true)
     if (newValue !== value) {
       const [before, after] = [source.slice(node.start, start), source.slice(end, node.end)]
       statements.set(node, before + JSON.stringify(newValue) + after)
     }
   }
   return statements
+}
+
+/** `import shared from` or `import { default as shared } from` */
+function isDefaultImport(specifier: ImportDeclarationSpecifier): boolean {
+  if (specifier.type !== 'ImportSpecifier') return specifier.type === 'ImportDefaultSpecifier'
+  const { imported } = specifier
+  return (imported.type === 'Literal' ? imported.value : imported.name) === 'default'
 }
 
 function _generate(

@@ -214,19 +214,25 @@ describe(`'transformImport' option`, () => {
     `${source}?${isMessages ? 'messages' : 'other'}`
 
   test.each([
-    ['...shared', 'messages'],
-    ['shared', 'messages'],
-    ['common: shared', 'messages'],
-    ["shared: 'a message'", 'other'],
-    ['...shared, max: shared.max', 'other']
-  ])('{ %s }', (messages, usage) => {
+    ['export default { ...shared }', 'messages'],
+    ['export default { shared }', 'messages'],
+    ['export default { common: { list: [{ shared }] } }', 'messages'],
+    ["export default { shared: 'a message' }", 'other'],
+    ['export default { ...shared, max: shared.max }', 'other'],
+    ['const config = { ...shared }\nexport default { max: config.max }', 'other'],
+    ['const config = { shared }\nexport default { max: config.shared.max }', 'other'],
+    ['export default () => ({ ...shared })', 'messages'],
+    ['export default async function () { return { ...shared } }', 'messages'],
+    ['export default () => { const { max } = { ...shared }; return { max } }', 'other'],
+    // the parameter is not the import
+    ["export default { ...shared, named: shared => shared.named('name') }", 'messages'],
+    ['export default { ...shared, named: ({ named }) => named(shared.name) }', 'other']
+  ])('%s', (messages, usage) => {
     const { code } = generate(
-      `import shared from './shared.json' with { type: 'json' }\nexport default { ${messages} }`,
-      { transformImport }
+      `import shared from './shared.json' with { type: 'json' }\n${messages}`,
+      { allowDynamic: true, transformImport }
     )
-    expect(code).toContain(
-      `import shared from "./shared.json?${usage}" with { type: 'json' }\nconst resource`
-    )
+    expect(code).toContain(`import shared from "./shared.json?${usage}" with { type: 'json' }\n`)
   })
 
   test('changes only default imports', () => {
@@ -236,6 +242,18 @@ import c, { d } from './c.json'
 import './e.json'`
     const { code } = generate(`${imports}\nexport default { a, b, c, d }`, { transformImport })
     expect(code).toContain(imports)
+  })
+
+  test.each([
+    ['{ default as shared }', './shared.json?messages'],
+    ["{ 'default' as shared }", './shared.json?messages'],
+    ['{ shared }', './shared.json']
+  ])('import %s', (specifiers, source) => {
+    const { code } = generate(
+      `import ${specifiers} from "./shared.json"\nexport default { ...shared }`,
+      { transformImport }
+    )
+    expect(code).toContain(`import ${specifiers} from "${source}"\n`)
   })
 
   test('changes the imports of a function', () => {

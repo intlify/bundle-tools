@@ -433,6 +433,13 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         }
       },
 
+      // Vite watches only its root, so add the folders outside of it, but none that has the root in it
+      configureServer({ config, watcher }) {
+        searchResources()
+        const root = getRealPath(config.root)
+        watcher.add([...resourceDirs].filter(dir => !isInside(dir, root) && !isInside(root, dir)))
+      },
+
       // the bundled dev server does not call this
       hotUpdate: {
         // after Vite adds the modules whose `import.meta.glob` matches an added or removed file

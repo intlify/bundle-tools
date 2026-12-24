@@ -39,6 +39,7 @@ const CREATE_SERVERS = {
 
 const OLD = 'hello-old'
 const NEW = 'hello-new'
+const ADDED = 'hello-added'
 
 function write(path: string, content: string) {
   fs.mkdirSync(dirname(path), { recursive: true })
@@ -120,31 +121,45 @@ describe.skipIf(!isTestFramework('vite'))('messages bundle on vite', () => {
     })
   }
 
-  test('picks up an edit to a locale outside the vite root', { timeout: 30_000 }, async () => {
-    const { base, root, locales, json, yaml } = createMonorepo()
-    bases.push(base)
-    const createServer = CREATE_SERVERS[process.env.TEST_VITE_TYPE || 'vite8']
-    server = await createServer({
-      root,
-      configFile: false,
-      logLevel: 'silent',
-      server: { port: 0, strictPort: false, watch: { usePolling: true, interval: 50 } },
-      plugins: [vue(), vueI18n({ include: [join(locales, '**')] })]
-    })
-    await server.listen()
-    expect(await loadMessages(server)).toContain(OLD)
+  test.each([
+    'packages/core/i18n/**',
+    // the folder where this pattern starts also has the root in it
+    '**/i18n/**'
+  ])(
+    'picks up changes to locales outside the vite root: %s',
+    { timeout: 30_000 },
+    async pattern => {
+      const { base, root, locales, json, yaml } = createMonorepo()
+      bases.push(base)
+      const createServer = CREATE_SERVERS[process.env.TEST_VITE_TYPE || 'vite8']
+      server = await createServer({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        server: { port: 0, strictPort: false, watch: { usePolling: true, interval: 50 } },
+        plugins: [vue(), vueI18n({ include: [join(base, pattern)] })]
+      })
+      await server.listen()
+      expect(await loadMessages(server)).toContain(OLD)
 
-    // the locale files are watched, outside the root too
-    const watched = (file: string) =>
-      (server!.watcher.getWatched()[dirname(file)] ?? []).includes(basename(file))
-    expect(await waitFor(() => watched(json) && watched(yaml), 5000)).toBe(true)
+      // the locale files are watched, outside the root too
+      const watched = (file: string) =>
+        (server!.watcher.getWatched()[dirname(file)] ?? []).includes(basename(file))
+      expect(await waitFor(() => watched(json) && watched(yaml), 5000)).toBe(true)
 
-    // an edit reaches the bundle, with no `watcher.emit`
-    const reloaded = waitForReload(server, 10_000)
-    write(json, JSON.stringify({ actions: { hello: NEW } }))
-    expect(await reloaded).toBe(true)
-    expect(await loadMessages(server)).toContain(NEW)
-  })
+      // an edit reaches the bundle, with no `watcher.emit`
+      const reloaded = waitForReload(server, 10_000)
+      write(json, JSON.stringify({ actions: { hello: NEW } }))
+      expect(await reloaded).toBe(true)
+      expect(await loadMessages(server)).toContain(NEW)
+
+      // so does a new file
+      const added = waitForReload(server, 10_000)
+      write(join(locales, 'common/en.yaml'), `common: ${ADDED}\n`)
+      expect(await added).toBe(true)
+      expect(await loadMessages(server)).toContain(ADDED)
+    }
+  )
 })
 
 describe.skipIf(isTestFramework('vite'))('webpack and rspack in watch mode', () => {

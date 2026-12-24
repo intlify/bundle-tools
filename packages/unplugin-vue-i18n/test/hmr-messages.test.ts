@@ -191,6 +191,17 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
     expect(await hmrFor('dynamic.ts')).toEqual(['full-reload'])
   })
 
+  test('a locale file behind a symbolic link accepts its own update', async () => {
+    const { loadClient, hmrFor } = await start()
+    // its URL has the real path
+    await loadClient('/linked/linked.yaml')
+    await loadClient('/src/locales/import-linked.ts')
+    expect((await hmrFor('../../linked/linked.yaml')).sort()).toEqual([
+      'update /linked/linked.yaml',
+      'update /src/locales/import-linked.ts'
+    ])
+  })
+
   // Vite analyzes the imports of the other files, and prepends the base to them
   test('a `.json` file imports the HMR code from the base', async () => {
     const { client } = await start({}, { base: '/app/' })
@@ -245,17 +256,6 @@ describe.skipIf(!isTestFramework('vite'))('HMR of locale messages', () => {
         updates('import-glob.ts', 'import-indirect.ts')
       )
     }
-  })
-
-  test('a locale file behind a symbolic link accepts its own update', async () => {
-    const { loadClient, hmrFor } = await start()
-    // its URL has the real path
-    await loadClient('/linked/linked.yaml')
-    await loadClient('/src/locales/import-linked.ts')
-    expect((await hmrFor('../../linked/linked.yaml')).sort()).toEqual([
-      'update /linked/linked.yaml',
-      'update /src/locales/import-linked.ts'
-    ])
   })
 
   // Vite does not call `hotUpdate` for it, so the page finds the importing files itself

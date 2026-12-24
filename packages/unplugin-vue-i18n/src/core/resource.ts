@@ -485,6 +485,11 @@ export function resourcePlugin(
               getSfcParser(),
               meta.framework
             )
+            // On webpack, `getCode()` reads the file of the block itself. Say so, otherwise webpack
+            // keeps the old messages in watch mode and in its persistent cache (#798)
+            if (meta.framework === 'webpack') {
+              this.addWatchFile(filename)
+            }
 
             if (typeof transformI18nBlock === 'function') {
               const modifiedSource = transformI18nBlock(source)

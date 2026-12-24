@@ -1,3 +1,4 @@
+import { generateJavaScript } from '@intlify/bundle-utils'
 import { compileFunction } from 'node:vm'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
@@ -82,7 +83,8 @@ describe('replaceMessages', () => {
   async function importerOf(...paths: string[]): Promise<() => void> {
     const imports = paths.map((path, i) => `import messages${i} from ${JSON.stringify(path)}\n`)
     const context = { resolve: (id: string) => Promise.resolve({ id }) }
-    const code = await genImportsHmrCode(context, '/src/locales/other.ts', '.ts', imports.join(''))
+    const { ast } = generateJavaScript(`${imports.join('')}export default {}`, {})
+    const code = await genImportsHmrCode(context, '/src/locales/other.ts', '.ts', ast)
     let prune = () => {}
     const args = {
       __intlifySetImports: hmr.setImports,

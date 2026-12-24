@@ -19,6 +19,7 @@ import { parse } from 'vue/compiler-sfc'
 import { checkVuePlugin, error, getVitePlugin, raiseError, resolveNamespace, warn } from '../utils'
 import { getVueCompiler, parseVueRequest } from '../vue'
 import {
+  findLocales,
   genBundleHmrCode,
   genImportsHmrCode,
   genResourceHmrCode,
@@ -59,10 +60,13 @@ type PluginCtx = {
   prod: boolean
   sourceMap: boolean
   hmr: boolean
+  bundledDev: boolean
 }
 
 export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta): UnpluginOptions {
   const importedResources = new Set<string>()
+  // the ids of the locale files and `<i18n>` blocks that a page of the Vite dev server has loaded
+  const locales = new Set<string>()
 
   /**
    * Build (include, exclude) for `createFilter` in the rolldown-vite / webpack / rspack path.
@@ -137,7 +141,8 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
   const ctx: PluginCtx = {
     prod: false,
     sourceMap: false,
-    hmr: false
+    hmr: false,
+    bundledDev: false
   }
 
   // NOTE: webpack cannot dynamically resolve vue compiler, so use the compiler statically with import syntax
@@ -264,6 +269,7 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         ctx.sourceMap = config.command === 'build' ? !!config.build.sourcemap : false
         // the hook of vue-i18n is only in development. Vitest sets `server.hmr: false`
         ctx.hmr = opts.hmr && config.command === 'serve' && !ctx.prod && config.server.hmr !== false
+        ctx.bundledDev = !!(config.experimental as { bundledDev?: boolean }).bundledDev
         debug(
           `configResolved: isProduction = ${ctx.prod}, sourceMap = ${ctx.sourceMap}, hmr = ${ctx.hmr}`
         )
@@ -317,6 +323,17 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
           } else {
             jsonPlugin.transform = overrideJson as typeof jsonPlugin.transform
           }
+        }
+      },
+
+      // the bundled dev server does not call this
+      hotUpdate: {
+        // after Vite adds the modules whose `import.meta.glob` matches an added or removed file
+        order: 'post',
+        handler({ modules }) {
+          if (!isClient(this as ViteHookContext)) return
+          const found = findLocales(modules, locales) as typeof modules
+          if (found.length > 0) return [...new Set([...modules, ...found])]
         }
       }
     },
@@ -425,18 +442,19 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         debug('parseOptions', parseOptions)
 
         try {
-          const { code: generatedCode, map } = generate(code, parseOptions)
+          const { ast, code: generatedCode, map } = generate(code, parseOptions)
 
           debug('generated code', generatedCode)
           debug('sourcemap', map, ctx.sourceMap)
 
           let hmrCode = ''
           if (hmr) {
+            locales.add(id)
             // the code of a JS / TS resource that exports a function (`allowDynamic`) ends in another way
             if (/\bexport default resource\s*$/.test(generatedCode)) {
               hmrCode += genResourceHmrCode(context, id)
             }
-            hmrCode += await genImportsHmrCode(context, id, langInfo, code)
+            if (ctx.bundledDev) hmrCode += await genImportsHmrCode(context, id, langInfo, ast)
           }
 
           if (code === generatedCode && !hmrCode) return
@@ -483,14 +501,22 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         }
 
         const generate = getGenerator(langInfo, generateYAML)
-        const { code: generatedCode, map } = /\.?[cm]?[jt]s$/.test(langInfo)
+        const {
+          ast,
+          code: generatedCode,
+          map
+        } = /\.?[cm]?[jt]s$/.test(langInfo)
           ? generateJsTsBlock(generate, source, parseOptions)
           : generate(source, parseOptions)
         debug('generated code', generatedCode)
         debug('sourcemap', map, ctx.sourceMap)
 
         if (code !== generatedCode) {
-          const hmrCode = hmr ? await genImportsHmrCode(context, id, langInfo, source) : ''
+          let hmrCode = ''
+          if (hmr) {
+            locales.add(id)
+            if (ctx.bundledDev) hmrCode = await genImportsHmrCode(context, id, langInfo, ast)
+          }
           return result(generatedCode + hmrCode)
         }
       }

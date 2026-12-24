@@ -1,4 +1,3 @@
-import { findStaticImports } from 'mlly'
 import { normalize } from 'pathe'
 import { parseVueRequest } from '../vue'
 
@@ -25,6 +24,11 @@ export interface ViteHookContext {
   resolve?: (source: string, importer: string) => Promise<{ id: string } | null>
 }
 
+/** The part of the AST of a JS / TS module that is used here */
+interface ModuleAst {
+  body: { type: string; source?: { value: string } | null }[]
+}
+
 /** Whether modules are transformed for the page, not for SSR */
 export function isClient({ environment }: ViteHookContext): boolean {
   return environment?.config.consumer === 'client'
@@ -38,7 +42,8 @@ const HOOK_VERSION = 1
 // what the modules of each locale file export, by the path of the file. A file can have several modules on the page,
 // as Vite can load it again, under another URL, for a module that is updated and imports it
 const resources = new Map()
-// the paths of the files that each locale file and <i18n> block imports, by the id of the importing module
+// the paths of the files that each locale file and <i18n> block imports, by the id of the importing module. Only the
+// bundled dev server sets this
 const imports = new Map()
 // functions that merge the new messages of a locale file into a \`messages\` bundle, and return each locale
 // before and after it
@@ -75,6 +80,8 @@ function replace(hook, prev, next, held) {
 export function replaceMessages(path, next) {
   const prevs = resources.get(path).filter(prev => prev !== next)
   resources.set(path, [next])
+  // This update is already done. Vite sends it again if the update of a file that this one imports goes on to here
+  if (prevs.length === 0) return
 
   const hook = globalThis.__VUE_I18N_HMR_RUNTIME__
   if (!hook) return 'vue-i18n has no HMR hook on this page (12.0.0-alpha.24 or later has it)'
@@ -138,26 +145,28 @@ if (import.meta.hot) {
 }
 
 /**
- * The HMR code of a locale module or an `<i18n>` block that can import other files. If it imports a locale file, that
- * file cannot accept its own update, as this module also has its messages
+ * The HMR code of a locale module or an `<i18n>` block that can import other files, for the bundled dev server, which
+ * does not call `hotUpdate`. If the module imports a locale file, that file cannot accept its own update, as this
+ * module also has its messages
  *
  * @param id - The id of the module
- * @param lang - The format of the module. Only JS and TS can import, and the text of a message in another format can
- *   look like an import
- * @param code - The code of the module, before the plugin compiles it
+ * @param lang - The format of the module. Only JS and TS can import
+ * @param ast - The AST that the generator of JS / TS returns. It has no imports that are only for types, as the types
+ *   are already removed
  */
 export async function genImportsHmrCode(
   context: ViteHookContext,
   id: string,
   lang: string,
-  code: string
+  ast: unknown
 ): Promise<string> {
   if (!/\.?[cm]?[jt]s$/.test(lang)) return ''
+  const specifiers = (ast as ModuleAst).body.flatMap(({ type, source }) =>
+    type === 'ImportDeclaration' && source ? [source.value] : []
+  )
   // Vite reports the imports that it cannot resolve
   const resolved = await Promise.all(
-    findStaticImports(code).map(({ specifier }) =>
-      context.resolve?.(specifier, id).catch(() => null)
-    )
+    specifiers.map(specifier => context.resolve?.(specifier, id).catch(() => null))
   )
   const paths = resolved.flatMap(module => (module ? [toPath(module.id)] : []))
   const setImports = (paths: string[]) =>
@@ -171,6 +180,37 @@ if (import.meta.hot) {
   import.meta.hot.prune(() => ${setImports([])})
 }
 `
+}
+
+/** A module in the module graph of an environment of the Vite dev server */
+export interface ModuleNode {
+  id: string | null
+  importers: Set<ModuleNode>
+  isSelfAccepting?: boolean
+}
+
+/**
+ * The locale files and `<i18n>` blocks that have to be updated with the changed modules.
+ *
+ * From a changed module, Vite goes on to the modules that import it, up to those that accept the update, such as
+ * components. A locale file accepts it, too, but other locale files and `<i18n>` blocks that import the file also have
+ * its messages. So go on from a locale file here
+ *
+ * @param modules - The changed modules
+ * @param locales - The ids of the locale files and `<i18n>` blocks that the page has loaded
+ */
+export function findLocales(
+  modules: ModuleNode[],
+  locales: ReadonlySet<string | null>
+): ModuleNode[] {
+  const visited = new Set(modules)
+  // this also visits the modules that are added meanwhile
+  for (const { id, importers, isSelfAccepting } of visited) {
+    if (isSelfAccepting && !locales.has(id)) continue
+    importers.forEach(importer => visited.add(importer))
+  }
+  // Vite reloads the page for a module that nothing imports any longer
+  return [...visited].filter(({ id, importers }) => locales.has(id) && importers.size > 0)
 }
 
 function toPath(id: string): string {

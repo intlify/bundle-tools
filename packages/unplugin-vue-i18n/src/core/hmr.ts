@@ -16,6 +16,7 @@ export const INTLIFY_HMR_IMPORT_ID = '@intlify/unplugin-vue-i18n/hmr'
 /** The parts of Vite's plugin context that are used here. Vite 6 and later have `environment` */
 export interface ViteHookContext {
   environment?: {
+    mode?: string
     config: { base: string; consumer?: 'client' | 'server' }
     moduleGraph?: {
       getModuleById: (id: string) => { url: string; isSelfAccepting?: boolean } | undefined

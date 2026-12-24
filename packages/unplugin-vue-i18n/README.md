@@ -299,6 +299,8 @@ About details, See the [here](https://vue-i18n.intlify.dev/guide/advanced/optimi
 
   If nothing is specified for this option, i.e. `undefined`, nothing is done to the resource in the above format.
 
+  Resources in a linked folder, such as a workspace package in `node_modules`, are matched by the path that goes through the link, also in `exclude`. Point to the folder of the locale files (e.g. `node_modules/@my/locales/lang/**`), as a pattern for the whole package also matches its `package.json`.
+
 > [!WARNING]
 >
 > `json` resources matches this option, it will be handled **before the internal json plugin of bundler, and will not be processed afterwards**, else the option doesn't match, the bundler side will handle.

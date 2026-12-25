@@ -433,11 +433,18 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         }
       },
 
-      // Vite watches only its root, so add the folders outside of it, but none that has the root in it
+      // Vite watches only its root, so add the folders outside of it, but none that has the root in it. A pattern
+      // such as `../**/*.json` starts in such a folder, so also add the folders that have resources
       configureServer({ config, watcher }) {
         searchResources()
         const root = getRealPath(config.root)
-        watcher.add([...resourceDirs].filter(dir => !isInside(dir, root) && !isInside(root, dir)))
+        const fileDirs = [...(lastResources?.values() || [])].map(path => dirname(path))
+        const watched: string[] = []
+        for (const dir of [...new Set([...resourceDirs, ...fileDirs])].sort()) {
+          const isWatched = [root, ...watched].some(other => isInside(dir, other))
+          if (!isWatched && !isInside(root, dir)) watched.push(dir)
+        }
+        watcher.add(watched)
       },
 
       // the bundled dev server does not call this
@@ -478,9 +485,11 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
       return virtualId === INTLIFY_BUNDLE_IMPORT_ID || virtualId === INTLIFY_HMR_IMPORT_ID
     },
 
-    // webpack, rspack and `vite build --watch` call this for each build
+    // webpack, rspack and `vite build --watch` call this for each build. The Vite dev server calls it for each
+    // environment at the start, and has already searched the resources in `configureServer()`
     buildStart() {
-      searchResources()
+      const { environment } = this as ViteHookContext
+      if (!lastResources || environment?.mode !== 'dev') searchResources()
     },
 
     async load(id: string) {
@@ -940,8 +949,8 @@ function findResourceDirs(pattern: string, ignore: string[]): string[] {
   }).map(path => path.replace(/\/$/, ''))
 }
 
-const isInside = (path: string, dir: string) =>
-  `${normalizeResourcePath(path)}/`.startsWith(`${normalizeResourcePath(dir)}/`)
+/** Whether a path is a folder or in it. This needs normalized paths, such as those of `getRealPath()` */
+const isInside = (path: string, dir: string) => `${path}/`.startsWith(`${dir}/`)
 
 /**
  * Get the two paths of a folder behind a symbolic link, with a slash at the end, from the two paths of a file
@@ -970,7 +979,7 @@ function getRealPath(path: string): string {
   try {
     return normalizeResourcePath(fs.realpathSync.native(path))
   } catch {
-    return path
+    return normalizeResourcePath(path)
   }
 }
 

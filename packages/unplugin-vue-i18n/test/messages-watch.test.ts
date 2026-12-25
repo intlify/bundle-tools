@@ -122,13 +122,14 @@ describe.skipIf(!isTestFramework('vite'))('messages bundle on vite', () => {
   }
 
   test.each([
-    'packages/core/i18n/**',
-    // the folder where this pattern starts also has the root in it
-    '**/i18n/**'
+    ['packages/core/i18n/**', 'common/en.yaml'],
+    // the folder where these patterns start also has the root in it
+    ['**/i18n/**', 'common/en.yaml'],
+    ['**/*.{json,yaml}', 'auth/common.yaml']
   ])(
     'picks up changes to locales outside the vite root: %s',
     { timeout: 30_000 },
-    async pattern => {
+    async (pattern, name) => {
       const { base, root, locales, json, yaml } = createMonorepo()
       bases.push(base)
       const createServer = CREATE_SERVERS[process.env.TEST_VITE_TYPE || 'vite8']
@@ -153,11 +154,15 @@ describe.skipIf(!isTestFramework('vite'))('messages bundle on vite', () => {
       expect(await reloaded).toBe(true)
       expect(await loadMessages(server)).toContain(NEW)
 
-      // so does a new file
+      // so do a new file, and its removal
       const added = waitForReload(server, 10_000)
-      write(join(locales, 'common/en.yaml'), `common: ${ADDED}\n`)
+      write(join(locales, name), `common: ${ADDED}\n`)
       expect(await added).toBe(true)
       expect(await loadMessages(server)).toContain(ADDED)
+      const removed = waitForReload(server, 10_000)
+      fs.rmSync(join(locales, name))
+      expect(await removed).toBe(true)
+      expect(await loadMessages(server)).not.toContain(ADDED)
     }
   )
 })

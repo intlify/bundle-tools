@@ -161,53 +161,68 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
   // real path, which `include` does not match (#779)
   let linkedResourcePaths = new Set<string>()
   const isLinkedResource = (path: string) => linkedResourcePaths.has(normalizeResourcePath(path))
-  // The folders behind these links since the start: the path in `include`, and the real path
-  const linkedDirs = new Map<string, string>()
+  // The folders behind these links since the start: pairs of the path in `include` and the real path
+  const linkedDirs = new Map<string, [string, string]>()
 
   /** Get the real path of a file or a folder. If it is behind a symbolic link, remember the link */
   function followLink(path: string): string {
     const realPath = getRealPath(path)
-    if (realPath !== path) linkedDirs.set(...getLinkedDir(path, realPath))
+    if (realPath !== path) {
+      const dirs = getLinkedDir(path, realPath)
+      linkedDirs.set(dirs.join(), dirs)
+    }
     return realPath
   }
 
-  let isFirstSearch = true
+  // The folders that can get new resources
+  let resourceDirs = new Set<string>()
+  // The resources that the last search has found outside of `node_modules`, with their real paths
+  let lastResources: Map<string, string> | undefined
 
-  /** Search the resources again, as files can be added and removed while a dev server or a watch mode runs (#794) */
-  function searchResources() {
-    const paths = new Set<string>()
-    const linkedPaths = new Set<string>()
-    for (const inc of opts.include || []) {
-      followLink(getBaseDir(inc))
-      for (const resourcePath of globSync(inc, {
-        ignore: opts.exclude,
+  /** `exclude` and the `node_modules` folders below the start of a pattern, which can take seconds to search */
+  const excludeModules = (pattern: string) => [
+    ...(opts.exclude || []),
+    `${getBaseDir(pattern)}/**/node_modules/**`
+  ]
+
+  /** Find the files that `include` matches, with their real paths */
+  function findResources({ inModules }: { inModules: boolean }): Map<string, string> {
+    const resources = new Map<string, string>()
+    for (const pattern of opts.include || []) {
+      for (const path of globSync(pattern, {
+        ignore: inModules ? opts.exclude : excludeModules(pattern),
         expandDirectories: false,
         absolute: true
       })) {
-        if (!canHaveMessages(resourcePath)) continue
+        if (!canHaveMessages(path)) continue
         // Editors create a file empty, so wait for its messages, unless it is there from the start
-        if (!isFirstSearch && !resourcePaths.has(resourcePath) && isEmpty(resourcePath)) continue
-        paths.add(resourcePath)
-        knownPaths.add(resourcePath)
-        const realPath = followLink(resourcePath)
-        if (realPath !== resourcePath) {
-          linkedPaths.add(realPath)
-        }
+        if (lastResources && !resourcePaths.has(path) && isEmpty(path)) continue
+        resources.set(path, followLink(path))
       }
     }
-    isFirstSearch = false
-    if (isSameSet(paths, resourcePaths) && isSameSet(linkedPaths, linkedResourcePaths)) return
-    resourcePaths = paths
-    linkedResourcePaths = linkedPaths
+    return resources
   }
 
-  /** The folders to watch for new resources: where the patterns of `include` start, and those of other links */
-  function getResourceDirs(): Set<string> {
-    const dirs = new Set((opts.include || []).map(pattern => getRealPath(getBaseDir(pattern))))
-    for (const path of linkedResourcePaths) {
-      if (![...dirs].some(dir => isInside(path, dir))) dirs.add(dirname(path))
+  /** Search the resources again, as files can be added and removed while a dev server or a watch mode runs (#794) */
+  function searchResources() {
+    // Such as `**/locales/*.json`, `include` can also match files in `node_modules`. These rarely change, so
+    // search them again only if other files have changed
+    const found = findResources({ inModules: false })
+    if (lastResources && isSameMap(found, lastResources)) return
+
+    const resources = findResources({ inModules: true })
+    lastResources = found
+    resourcePaths = new Set(resources.keys())
+    linkedResourcePaths = new Set()
+    for (const [path, realPath] of resources) {
+      knownPaths.add(path)
+      if (path !== realPath) linkedResourcePaths.add(realPath)
     }
-    return dirs
+    resourceDirs = new Set(
+      (opts.include || []).flatMap(pattern =>
+        findResourceDirs(pattern, excludeModules(pattern)).map(followLink)
+      )
+    )
   }
 
   /** Whether a changed file adds or removes a resource */
@@ -218,7 +233,7 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
     if (filter(file)) return true
     // This can be the real path of a file behind a link, which `include` does not match
     const path = normalizeResourcePath(file)
-    return [...linkedDirs].some(
+    return [...linkedDirs.values()].some(
       ([dir, realDir]) => path.startsWith(realDir) && filter(dir + path.slice(realDir.length))
     )
   }
@@ -493,9 +508,10 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         // project in it, so load the bundle in each build instead
         const native = this.getNativeBuildContext?.()
         if (native?.framework === 'webpack' || native?.framework === 'rspack') {
-          const { context, outputPath } = native.compiler
-          for (const dir of getResourceDirs()) {
-            if (isInside(context, dir) || isInside(outputPath, dir)) {
+          const projectDirs = [native.compiler.context, native.compiler.outputPath].map(getRealPath)
+          const baseDirs = (opts.include || []).map(pattern => getRealPath(getBaseDir(pattern)))
+          for (const dir of new Set([...baseDirs, ...resourceDirs])) {
+            if (projectDirs.some(projectDir => isInside(projectDir, dir))) {
               native.loaderContext?.cacheable(false)
             } else {
               native.loaderContext?.addContextDependency(dir)
@@ -900,6 +916,23 @@ function getBaseDir(pattern: string): string {
   return parts.slice(0, index).join('/')
 }
 
+/**
+ * Find the folders where the last wildcards of a pattern start, so that new files in them can match it, such as
+ * each `locales` folder of `/packages/*\/locales/**`
+ */
+function findResourceDirs(pattern: string, ignore: string[]): string[] {
+  const parts = normalize(resolve(pattern)).split('/').slice(0, -1)
+  while (isDynamicPattern(parts.at(-1)!)) parts.pop()
+  const dir = parts.join('/')
+  if (!isDynamicPattern(dir)) return [dir]
+  return globSync(dir, {
+    ignore,
+    onlyDirectories: true,
+    expandDirectories: false,
+    absolute: true
+  }).map(path => path.replace(/\/$/, ''))
+}
+
 const isInside = (path: string, dir: string) =>
   `${normalizeResourcePath(path)}/`.startsWith(`${normalizeResourcePath(dir)}/`)
 
@@ -921,8 +954,8 @@ function getLinkedDir(path: string, realPath: string): [string, string] {
 /** Whether a file has no content yet, or is not there */
 const isEmpty = (path: string) => !fs.statSync(path, { throwIfNoEntry: false })?.size
 
-function isSameSet(a: Set<string>, b: Set<string>): boolean {
-  return a.size === b.size && [...a].every(value => b.has(value))
+function isSameMap(a: Map<string, string>, b: Map<string, string>): boolean {
+  return a.size === b.size && [...a].every(([key, value]) => b.get(key) === value)
 }
 
 /** The path that bundlers use as the id of a file. A broken link has none, and is left to the bundler */

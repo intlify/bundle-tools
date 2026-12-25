@@ -70,17 +70,17 @@ describe.skipIf(!isTestFramework('vite'))('locale files changed on the Vite dev 
     files: Record<string, string>,
     {
       main,
-      link,
+      links = {},
       pattern = '**',
       ...options
-    }: PluginOptions & { main?: string; link?: string; pattern?: string } = {}
+    }: PluginOptions & { main?: string; links?: Record<string, string>; pattern?: string } = {}
   ) {
     const project = createProject(files)
     const { root, path } = project
-    if (link) {
+    for (const [name, target] of Object.entries(links)) {
       fs.mkdirSync(path(''), { recursive: true })
       // `junction` needs no privileges on Windows
-      fs.symlinkSync(link, path('linked'), 'junction')
+      fs.symlinkSync(target, path(name), 'junction')
     }
     fs.writeFileSync(join(root, 'src/main.js'), main || `${IMPORT_BUNDLE}console.log(messages)\n`)
     const updates = new Map<string, string[]>()
@@ -218,7 +218,7 @@ describe.skipIf(!isTestFramework('vite'))('locale files changed on the Vite dev 
   // Vite watches the real path of a file behind a link, which `include` does not match
   test.each(['**', 'linked/**'])('files behind a symbolic link, %s', async pattern => {
     const shared = createProject({ 'en.json': '{}', 'fr.yaml': 'hello: a' })
-    const { emit, loadBundle } = await start({}, { link: shared.path(''), pattern })
+    const { emit, loadBundle } = await start({}, { links: { linked: shared.path('') }, pattern })
     expect(await loadBundle()).toEqual(['en.json', 'fr.yaml'])
     shared.remove('fr.yaml')
     expect(await emit('unlink', shared.path('fr.yaml'))).toEqual(RELOADED)
@@ -232,10 +232,34 @@ describe.skipIf(!isTestFramework('vite'))('locale files changed on the Vite dev 
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     cleanups.push(() => warn.mockRestore())
     const shared = createProject({ 'README.md': '# Locales' })
-    const { emit, loadBundle } = await start({}, { link: shared.path(''), pattern: 'linked/**' })
+    const links = { linked: shared.path('') }
+    const { emit, loadBundle } = await start({}, { links, pattern: 'linked/**' })
     shared.write('en.json', '{ "hello": "hi" }')
     expect(await emit('add', shared.path('en.json'))).toEqual(RELOADED)
     expect(await loadBundle()).toEqual(['en.json'])
+  })
+
+  test('files behind links with the same names as their targets', async () => {
+    const a = createProject({ 'a/en.json': '{}' })
+    const b = createProject({ 'b/en.json': '{}' })
+    const { emit } = await start({}, { links: { a: a.path('a'), b: b.path('b') } })
+    a.write('a/it.json', '{ "hello": "ciao" }')
+    expect(await emit('add', a.path('a/it.json'))).toEqual(RELOADED)
+    b.write('b/it.json', '{ "hello": "ciao" }')
+    expect(await emit('add', b.path('b/it.json'))).toEqual(RELOADED)
+  })
+
+  // such a pattern also matches files in `node_modules`, which are not searched each time
+  test('with a pattern of the whole project', async () => {
+    const pattern = '../../**/locales/*.json'
+    const { write, emit, loadBundle } = await start({ 'en.json': '{}' }, { pattern })
+    write('../../node_modules/shared/src/locales/fr.json', '{}')
+    expect(await emit('change', 'en.json')).toMatchObject({ client: ['locales/en.json'] })
+    write('it.json', '{ "hello": "ciao" }')
+    expect(await emit('add', 'it.json')).toEqual(RELOADED)
+    expect(await loadBundle()).toEqual(['en.json', 'fr.json', 'it.json'])
+    expect((await emit('change', 'en.json')).client).toEqual(['locales/en.json'])
+    expect(await loadBundle()).toEqual(['en.json', 'fr.json', 'it.json'])
   })
 })
 
@@ -289,23 +313,25 @@ describe.skipIf(isTestFramework('vite'))('locale files changed on webpack and rs
     fs.mkdirSync(join(root, 'node_modules/@my'), { recursive: true })
     fs.symlinkSync(shared.root, join(root, 'node_modules/@my/locales'), 'junction')
     const locales = await watch(root, [join(root, 'node_modules/@my/*/src/locales/**')])
-    shared.write('it.json', '{ "hello": "hello-it" }')
+    shared.write('it/common.json', '{ "hello": "hello-it" }')
     await expect.poll(locales, POLL).toBe('en,fr,it')
     shared.remove('fr.yaml')
     await expect.poll(locales, POLL).toBe('en,it')
   })
 
-  // the folder of such a pattern is not watched, as each build changes it
+  // the project folder is not watched, as each build changes it
   test('with a pattern of the whole project', { timeout: 60_000 }, async () => {
     const { root, write, remove } = createProject(FILES)
     const locales = await watch(root, [join(root, '**/locales/*.{json,yaml}')])
-    remove('fr.yaml')
-    await expect.poll(locales, POLL).toBe('en')
-    write('fr.yaml', FILES['fr.yaml'])
-    await expect.poll(locales, POLL).toBe('en,fr')
-    // a new file is in the next build at the latest
     write('it.json', '{ "hello": "hello-it" }')
-    fs.appendFileSync(join(root, 'src/main.js'), 'console.log(1)\n')
     await expect.poll(locales, POLL).toBe('en,fr,it')
+    remove('fr.yaml')
+    await expect.poll(locales, POLL).toBe('en,it')
+    write('fr.yaml', FILES['fr.yaml'])
+    await expect.poll(locales, POLL).toBe('en,fr,it')
+    // a file in a new folder is in the next build
+    write('../other/locales/pt.json', '{ "hello": "hello-pt" }')
+    fs.appendFileSync(join(root, 'src/main.js'), 'console.log(1)\n')
+    await expect.poll(locales, POLL).toBe('en,fr,it,pt')
   })
 })

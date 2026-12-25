@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import { dirname, parse as parsePath, resolve } from 'node:path'
 import { normalize } from 'pathe'
-import { globSync } from 'tinyglobby'
+import { globSync, isDynamicPattern } from 'tinyglobby'
 import { parse } from 'vue/compiler-sfc'
 import { checkVuePlugin, error, getVitePlugin, raiseError, resolveNamespace, warn } from '../utils'
 import { getVueCompiler, parseVueRequest } from '../vue'
@@ -152,26 +152,106 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
   let vuePlugin: RollupPlugin | null = null
   const getSfcParser = () => (vuePlugin ? getVueCompiler(vuePlugin).parse : parse)
 
-  const resourcePaths = new Set<string>()
+  // The files that `include` matches. When they change, this is another set
+  let resourcePaths = new Set<string>()
+  // The ones since the start, with those that are removed, as they can come back
+  const knownPaths = new Set<string>()
   // The real paths of the resources that `include` reaches through a symbolic link, such as those of a
   // workspace package in `node_modules`. Bundlers resolve links, so the id of such a resource is its
   // real path, which `include` does not match (#779)
-  const linkedResourcePaths = new Set<string>()
-  for (const inc of opts.include || []) {
-    for (const resourcePath of globSync(inc, {
-      ignore: opts.exclude,
-      expandDirectories: false,
-      absolute: true
-    })) {
-      if (!canHaveMessages(resourcePath)) continue
-      resourcePaths.add(resourcePath)
-      const realPath = getRealPath(resourcePath)
-      if (realPath !== resourcePath) {
-        linkedResourcePaths.add(realPath)
+  let linkedResourcePaths = new Set<string>()
+  const isLinkedResource = (path: string) => linkedResourcePaths.has(normalizeResourcePath(path))
+  // The folders behind these links since the start: pairs of the path in `include` and the real path
+  const linkedDirs = new Map<string, [string, string]>()
+
+  /** Get the real path of a file or a folder. If it is behind a symbolic link, remember the link */
+  function followLink(path: string): string {
+    const realPath = getRealPath(path)
+    if (realPath !== path) {
+      const dirs = getLinkedDir(path, realPath)
+      linkedDirs.set(dirs.join(), dirs)
+    }
+    return realPath
+  }
+
+  // The folders that can get new resources
+  let resourceDirs = new Set<string>()
+  // The resources that the last search has found outside of `node_modules`, with their real paths
+  let lastResources: Map<string, string> | undefined
+
+  /** `exclude` and the `node_modules` folders below the start of a pattern, which can take seconds to search */
+  const excludeModules = (pattern: string) => [
+    ...(opts.exclude || []),
+    `${getBaseDir(pattern)}/**/node_modules/**`
+  ]
+
+  /** Find the files that `include` matches, with their real paths */
+  function findResources({ inModules }: { inModules: boolean }): Map<string, string> {
+    const resources = new Map<string, string>()
+    for (const pattern of opts.include || []) {
+      for (const path of globSync(pattern, {
+        ignore: inModules ? opts.exclude : excludeModules(pattern),
+        expandDirectories: false,
+        absolute: true
+      })) {
+        if (!canHaveMessages(path)) continue
+        // Editors create a file empty, so wait for its messages, unless it is there from the start
+        if (lastResources && !resourcePaths.has(path) && isEmpty(path)) continue
+        resources.set(path, followLink(path))
       }
     }
+    return resources
   }
-  const isLinkedResource = (path: string) => linkedResourcePaths.has(normalizeResourcePath(path))
+
+  /** Search the resources again, as files can be added and removed while a dev server or a watch mode runs (#794) */
+  function searchResources() {
+    // Such as `**/locales/*.json`, `include` can also match files in `node_modules`. These rarely change, so
+    // search them again only if other files have changed
+    const found = findResources({ inModules: false })
+    if (lastResources && isSameMap(found, lastResources)) return
+
+    const resources = findResources({ inModules: true })
+    lastResources = found
+    resourcePaths = new Set(resources.keys())
+    linkedResourcePaths = new Set()
+    for (const [path, realPath] of resources) {
+      knownPaths.add(path)
+      if (path !== realPath) linkedResourcePaths.add(realPath)
+    }
+    resourceDirs = new Set(
+      (opts.include || []).flatMap(pattern =>
+        findResourceDirs(pattern, excludeModules(pattern)).map(followLink)
+      )
+    )
+  }
+
+  /** Whether a changed file adds or removes a resource */
+  async function isResourceChange(file: string): Promise<boolean> {
+    if (resourcePaths.has(file) || isLinkedResource(file)) return !fs.existsSync(file)
+    if (!canHaveMessages(file) || isEmpty(file)) return false
+    const filter = await getFilter()
+    if (filter(file)) return true
+    // This can be the real path of a file behind a link, which `include` does not match
+    const path = normalizeResourcePath(file)
+    return [...linkedDirs.values()].some(
+      ([dir, realDir]) => path.startsWith(realDir) && filter(dir + path.slice(realDir.length))
+    )
+  }
+
+  // The resources of the bundle that each environment of the Vite dev server has loaded
+  const bundledPaths = new WeakMap<object, Set<string>>()
+
+  const bundleId = asVirtualId(INTLIFY_BUNDLE_IMPORT_ID, meta.framework)
+
+  /** Get the bundle of an environment of the Vite dev server once if its resources have changed */
+  function takeOutdatedBundle<T>(environment: {
+    moduleGraph: { getModuleById: (id: string) => T | undefined }
+  }): T | undefined {
+    const paths = bundledPaths.get(environment)
+    if (!paths || paths === resourcePaths) return
+    bundledPaths.set(environment, resourcePaths)
+    return environment.moduleGraph.getModuleById(bundleId)
+  }
 
   function result(code: string) {
     if (meta.framework === 'vite') {
@@ -357,10 +437,22 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
       hotUpdate: {
         // after Vite adds the modules whose `import.meta.glob` matches an added or removed file
         order: 'post',
-        handler({ modules }) {
-          if (!isClient(this as ViteHookContext)) return
-          const found = findLocales(modules, locales) as typeof modules
-          if (found.length > 0) return [...new Set([...modules, ...found])]
+        async handler({ type, file, modules }) {
+          // A removed locale file cannot accept the update, but the modules that import it can
+          const removed = type === 'delete' && !fs.existsSync(file)
+          const affected = modules.flatMap(mod =>
+            removed && mod.file === file && locales.has(mod.id!)
+              ? [...mod.importers].filter(importer => importer.id !== bundleId)
+              : mod
+          )
+          // Load the bundle again if its files have changed. This reloads the page, unless a module accepts it
+          if (await isResourceChange(file)) searchResources()
+          const bundle = takeOutdatedBundle(this.environment)
+          if (bundle) affected.push(bundle)
+          if (isClient(this as ViteHookContext)) {
+            affected.push(...(findLocales(affected, locales) as typeof modules))
+          }
+          return [...new Set(affected)]
         }
       }
     },
@@ -379,12 +471,22 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
       return virtualId === INTLIFY_BUNDLE_IMPORT_ID || virtualId === INTLIFY_HMR_IMPORT_ID
     },
 
+    // webpack, rspack and `vite build --watch` call this for each build
+    buildStart() {
+      searchResources()
+    },
+
     async load(id: string) {
       debug('load', id)
       if (INTLIFY_HMR_IMPORT_ID === getVirtualId(id, meta.framework)) {
         return result(HMR_CLIENT_CODE)
       }
       if (INTLIFY_BUNDLE_IMPORT_ID === getVirtualId(id, meta.framework)) {
+        searchResources()
+        const { environment } = this as ViteHookContext
+        if (environment && !bundledPaths.has(environment)) {
+          bundledPaths.set(environment, resourcePaths)
+        }
         // Return an empty bundle rather than nothing, with a warning: with nothing, Vite reads the
         // virtual id as a file and fails with an unclear error (the id has a NUL byte), and webpack
         // and rspack give an empty module silently.
@@ -396,9 +498,25 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         const hmr = ctx.hmr && isClient(this as ViteHookContext)
         const code = generateBundleResources(resourcePaths, hmr)
 
-        // watch resources to invalidate on change (webpack)
-        for (const p of resourcePaths) {
+        // watch resources to invalidate on change (webpack). Removed ones can come back, but the Vite dev
+        // server cannot resolve them. It notices them by itself
+        for (const p of environment?.mode === 'dev' ? resourcePaths : knownPaths) {
           this.addWatchFile(p)
+        }
+
+        // webpack and rspack: watch the folders to notice new files. Each build changes a folder with the whole
+        // project in it, so load the bundle in each build instead
+        const native = this.getNativeBuildContext?.()
+        if (native?.framework === 'webpack' || native?.framework === 'rspack') {
+          const projectDirs = [native.compiler.context, native.compiler.outputPath].map(getRealPath)
+          const baseDirs = (opts.include || []).map(pattern => getRealPath(getBaseDir(pattern)))
+          for (const dir of new Set([...baseDirs, ...resourceDirs])) {
+            if (projectDirs.some(projectDir => isInside(projectDir, dir))) {
+              native.loaderContext?.cacheable(false)
+            } else {
+              native.loaderContext?.addContextDependency(dir)
+            }
+          }
         }
 
         return result(code)
@@ -789,6 +907,55 @@ function asVirtualId(id: string, framework: UnpluginContextMeta['framework'] = '
  */
 function canHaveMessages(path: string): boolean {
   return supportedFileExtensionsRE.test(path) && !/\.d\.[cm]?ts$/.test(path)
+}
+
+/** The folder where a pattern starts, such as `/src/locales` of `/src/locales/**` */
+function getBaseDir(pattern: string): string {
+  const parts = normalize(resolve(pattern)).split('/')
+  const index = parts.findIndex(part => isDynamicPattern(part))
+  return parts.slice(0, index).join('/')
+}
+
+/**
+ * Find the folders where the last wildcards of a pattern start, so that new files in them can match it, such as
+ * each `locales` folder of `/packages/*\/locales/**`
+ */
+function findResourceDirs(pattern: string, ignore: string[]): string[] {
+  const parts = normalize(resolve(pattern)).split('/').slice(0, -1)
+  while (isDynamicPattern(parts.at(-1)!)) parts.pop()
+  const dir = parts.join('/')
+  if (!isDynamicPattern(dir)) return [dir]
+  return globSync(dir, {
+    ignore,
+    onlyDirectories: true,
+    expandDirectories: false,
+    absolute: true
+  }).map(path => path.replace(/\/$/, ''))
+}
+
+const isInside = (path: string, dir: string) =>
+  `${normalizeResourcePath(path)}/`.startsWith(`${normalizeResourcePath(dir)}/`)
+
+/**
+ * Get the two paths of a folder behind a symbolic link, with a slash at the end, from the two paths of a file
+ * in it. The end of these is the same: `/app/locales/en.json` and `/shared/en.json` give `/app/locales/` and
+ * `/shared/`
+ */
+function getLinkedDir(path: string, realPath: string): [string, string] {
+  const parts = path.split('/')
+  const realParts = realPath.split('/')
+  while (parts.at(-1) === realParts.at(-1)) {
+    parts.pop()
+    realParts.pop()
+  }
+  return [`${parts.join('/')}/`, `${realParts.join('/')}/`]
+}
+
+/** Whether a file has no content yet, or is not there */
+const isEmpty = (path: string) => !fs.statSync(path, { throwIfNoEntry: false })?.size
+
+function isSameMap(a: Map<string, string>, b: Map<string, string>): boolean {
+  return a.size === b.size && [...a].every(([key, value]) => b.get(key) === value)
 }
 
 /** The path that bundlers use as the id of a file. A broken link has none, and is left to the bundler */

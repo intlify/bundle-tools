@@ -703,6 +703,7 @@ If do you will use this option, you need to enable `jitCompilation` option.
   Whether to update the locale messages on the page without a reload when a locale file in `include` changes on the Vite dev server, so the state of your app is kept. Other locale files and `<i18n>` blocks that import the file are updated, too. Only the components with such a block lose their state.
 
   This needs vue-i18n 12.0.0-alpha.24 or later. The page is still reloaded with an older version, and if:
+  - a locale file is added, removed or renamed
   - the messages are not used as is, but merged or copied, such as `{ ...messages.en, extra: '...' }`, or a locale that `mergeLocaleMessage()` or an `<i18n global>` block merges messages into
   - a locale file imports the file that calls `createI18n()`, also if it does so through other files
   - a `js` or `ts` locale file exports a function (see `allowDynamic`)

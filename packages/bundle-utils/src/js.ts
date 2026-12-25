@@ -14,7 +14,13 @@ import {
   mapLinesColumns
 } from './codegen'
 
-import type { ImportDeclarationSpecifier, Node, Program } from 'oxc-parser'
+import type {
+  ImportAttribute,
+  ImportDeclarationSpecifier,
+  ImportSpecifier,
+  Node,
+  Program
+} from 'oxc-parser'
 import type { RawSourceMap } from 'source-map-js'
 import type { CodeGenerator, CodeGenFunction, CodeGenOptions, CodeGenResult } from './codegen'
 
@@ -138,21 +144,23 @@ function scanAst(ast: Node) {
   return false
 }
 
-// The children of a node that become a part of its value, or that a function can return
-const VALUE_KEYS: Partial<Record<Node['type'], readonly string[]>> = {
-  ArrayExpression: ['elements'],
-  BlockStatement: ['body'],
-  CatchClause: ['body'],
-  ConditionalExpression: ['consequent', 'alternate'],
-  IfStatement: ['consequent', 'alternate'],
-  LogicalExpression: ['left', 'right'],
-  ObjectExpression: ['properties'],
-  Property: ['value'],
-  ReturnStatement: ['argument'],
-  SpreadElement: ['argument'],
-  SwitchCase: ['consequent'],
-  SwitchStatement: ['cases'],
-  TryStatement: ['block', 'handler', 'finalizer']
+/** Whether the value of a node is a part of the value of its parent */
+function isPartOf(node: Node, parent: Node): boolean {
+  switch (parent.type) {
+    case 'ArrayExpression':
+    case 'ObjectExpression':
+    case 'SpreadElement':
+      return true
+    case 'Property':
+      return node === parent.value
+    case 'ConditionalExpression':
+      return node !== parent.test
+    case 'LogicalExpression':
+      // the value of `enabled && shared` is only `enabled` if this is no object
+      return parent.operator !== '&&' || node === parent.right
+    default:
+      return false
+  }
 }
 
 /**
@@ -171,20 +179,28 @@ function trackMessages(ast: Program): (variable: Node) => boolean {
   walk(ast, { scopeTracker })
   scopeTracker.freeze()
 
+  // the messages, or a function that returns them
+  const exported = ast.body.find(node => node.type === 'ExportDefaultDeclaration')?.declaration
+  // the functions around a node
+  const functions: Node[] = []
+
   walk(ast, {
     scopeTracker,
     enter(node, parent, { key }) {
       if (node.type === 'ImportDeclaration') this.skip()
+      if ('params' in node) functions.push(node)
 
-      if (node.type === 'ExportDefaultDeclaration') {
-        // the messages, or a function that returns them
-        const { declaration } = node
-        targets.set('body' in declaration ? declaration.body! : declaration, true)
-      } else if (node.type === 'VariableDeclaration' && parent?.type !== 'ExportNamedDeclaration') {
+      if (node.type === 'VariableDeclaration' && parent?.type !== 'ExportNamedDeclaration') {
         for (const { id, init } of node.declarations) {
           if (init) targets.set(init, id)
         }
-      } else if (parent && VALUE_KEYS[parent.type]?.includes(key as string)) {
+      } else if (
+        node === exported ||
+        (parent === exported && key === 'body') ||
+        (parent?.type === 'ReturnStatement' && functions.at(-1) === exported)
+      ) {
+        targets.set(node, true)
+      } else if (parent && isPartOf(node, parent)) {
         targets.set(node, targets.get(parent))
       }
 
@@ -197,15 +213,20 @@ function trackMessages(ast: Program): (variable: Node) => boolean {
       if (variable && variable !== node) {
         uses.set(variable, (uses.get(variable) ?? new Set()).add(targets.get(node)))
       }
+    },
+    leave(node) {
+      if (node === functions.at(-1)) functions.pop()
     }
   })
 
-  // `path` is for variables that use each other
-  return function isMessages(variable, path: Node[] = []): boolean {
-    if (!uses.has(variable) || path.includes(variable)) return false
-    return [...uses.get(variable)!].every(
-      target => target === true || (!!target && isMessages(target, [...path, variable]))
-    )
+  const results = new Map<Node, boolean>()
+  return function isMessages(variable) {
+    if (!results.has(variable)) {
+      results.set(variable, false) // for variables that use each other
+      const goesToMessages = (target: Target) => target === true || (!!target && isMessages(target))
+      results.set(variable, uses.has(variable) && [...uses.get(variable)!].every(goesToMessages))
+    }
+    return results.get(variable)!
   }
 }
 
@@ -226,7 +247,7 @@ function transformImports(
     const [specifier] = node.specifiers
     if (!isDefaultImport(specifier)) continue
     // `with { type: 'text' }` asks the bundler for the text of the file, not for messages
-    if (node.attributes.some(({ value }) => value.value !== 'json')) continue
+    if (!node.attributes.every(isJSONType)) continue
 
     const { value, start, end } = node.source
     const newValue = transformImport(value, isMessages(specifier))
@@ -240,9 +261,19 @@ function transformImports(
 
 /** `import shared from` or `import { default as shared } from` */
 function isDefaultImport(specifier: ImportDeclarationSpecifier): boolean {
-  if (specifier.type !== 'ImportSpecifier') return specifier.type === 'ImportDefaultSpecifier'
-  const { imported } = specifier
-  return (imported.type === 'Literal' ? imported.value : imported.name) === 'default'
+  return specifier.type === 'ImportSpecifier'
+    ? getName(specifier.imported) === 'default'
+    : specifier.type === 'ImportDefaultSpecifier'
+}
+
+/** `with { type: 'json' }` */
+function isJSONType({ key, value }: ImportAttribute): boolean {
+  return getName(key) === 'type' && value.value === 'json'
+}
+
+/** Get a name in an import, which can be a string: `import { 'default' as shared }` */
+function getName(name: ImportAttribute['key'] | ImportSpecifier['imported']): string {
+  return name.type === 'Literal' ? name.value : name.name
 }
 
 function _generate(

@@ -312,7 +312,10 @@ About details, See the [here](https://vue-i18n.intlify.dev/guide/advanced/optimi
   }
   ```
 
-  If this option does not match a `json` file, it is compiled only if the import is used just as messages of the exported object, such as `...shared` or `{ shared }`, also through a variable. If it can be data, such as `pkg.version` of a `package.json` or an argument of a function, it is left to the bundler. Other imports are left to the bundler, too, such as named imports, `import * as`, a path with a query or `with { type: 'text' }`.
+  If this option does not match the file, the import must be used just as messages of the exported object, such as `...shared` or `{ shared }`, also through a condition or a variable. The plugin leaves the following to the bundler, which needs another plugin or loader to read `json5` and `yaml` files:
+  - an import that can be data, such as `pkg.version` of a `package.json` or an argument of a function
+  - named imports, `import * as`, a path with a query, and `with { type: 'text' }`
+  - on webpack and Rspack, files that another loader reads, such as `yaml-loader`
 
   To compile a file in any case, let this option match it. This is always needed for the `js` and `ts` files that a resource imports.
 

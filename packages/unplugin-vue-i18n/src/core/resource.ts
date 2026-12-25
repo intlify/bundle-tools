@@ -43,6 +43,9 @@ const VIRTUAL_PREFIX = '\0'
 const IMPORTED_QUERY = '?intlify-imported'
 const importedRE = /[?&]intlify-imported\b/
 
+/** A JS module that another loader, such as `yaml-loader`, has made of a JSON, JSON5 or YAML file */
+const loadedRE = /^(?:export default|module\.exports =)\s*[[{(]/m
+
 const supportedFileExtensionsRE = /\.(?:json5?|ya?ml|[c|m]?[j|t]s)$/
 const RE_SFC_I18N_CUSTOM_BLOCK = /\?vue&type=i18n/
 const RE_SFC_I18N_WEBPACK_CUSTOM_BLOCK = /blockType=i18n/
@@ -453,8 +456,7 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         markImport(source, isMessages, filename, filter)
       // a file that a locale file or an `<i18n>` block imports
       const isImported = importedRE.test(id)
-      // On webpack and rspack, another loader, such as `yaml-loader`, can have changed its code
-      if (isImported && meta.framework !== 'vite') code = readFile(filename)
+      if (isImported && loadedRE.test(code)) return
 
       const context = this as ViteHookContext
       const hmr = ctx.hmr && isClient(context)
@@ -791,7 +793,8 @@ function getRealPath(path: string): string {
  * Mark the import of a JSON, JSON5 or YAML file that `include` does not match, see `IMPORTED_QUERY`
  *
  * @param source - The source of the import
- * @param isMessages - Whether the import is only used as messages
+ * @param isMessages - Whether the import is only used as messages. Otherwise it can be data, such as
+ *   `pkg.version`, and is left to the bundler and its other plugins
  * @param importer - The path of the importing file
  * @param filter - Whether `include` matches a file
  */
@@ -801,9 +804,8 @@ function markImport(
   importer: string,
   filter: (path: string) => boolean
 ): string {
-  const format = source.match(/^\.\.?\/.*\.(json5?|ya?ml)$/)?.[1]
-  // Bundlers can read JSON, so leave it to them if it is also used as data, such as `pkg.version`
-  if (!format || (format === 'json' && !isMessages)) return source
+  // This leaves out paths with a query, or with a webpack loader (`./loader.js!./shared.json`)
+  if (!isMessages || !/^\.\.?\/[^?!]*\.(?:json5?|ya?ml)$/.test(source)) return source
   return filter(getRealPath(resolve(dirname(importer), source))) ? source : source + IMPORTED_QUERY
 }
 

@@ -228,6 +228,14 @@ describe(`'transformImport' option`, () => {
     ['export default url => ({ ...(url ? shared : {}) })', 'messages'],
     ['export default () => { try { return load() } catch { return shared } }', 'messages'],
     ['export default () => { if (shared.max) return { ...shared }; return {} }', 'other'],
+    ['export default urls => { for (const url of urls) return { ...shared, url } }', 'messages'],
+    ['export default url => { a: { if (url) break a; return shared } return {} }', 'messages'],
+    ['export default enabled => ({ ...(enabled && shared) })', 'messages'],
+    ['export default messages => ({ ...(shared && messages) })', 'other'],
+    [
+      'export default () => { const get = () => { return shared }; return { a: get().a } }',
+      'other'
+    ],
     // through other variables
     ['const common = { ...shared }\nexport default { ...common }', 'messages'],
     ['export default () => { const a = { ...shared }; const b = { ...a }; return b }', 'messages'],
@@ -267,8 +275,8 @@ import './e.json'`
     expect(code).toContain(`import ${specifiers} from "${source}"\n`)
   })
 
-  test.each(['text', 'bytes'])("does not change an import with { type: '%s' }", type => {
-    const statement = `import shared from './shared.json' with { type: '${type}' }\n`
+  test.each(["type: 'text'", "type: 'bytes'", "a: 'json'"])('does not change { %s }', attribute => {
+    const statement = `import shared from './shared.json' with { ${attribute} }\n`
     const { code } = generate(`${statement}export default { shared }`, { transformImport })
     expect(code).toContain(statement)
   })

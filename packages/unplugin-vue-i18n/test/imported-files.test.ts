@@ -21,6 +21,11 @@ describe('files that a locale file or an `<i18n>` block imports', () => {
     write(join(root, 'shared/messages.json5'), "{\n  // comment\n  bye: 'bye {name}',\n}")
     write(join(root, 'shared/messages.yaml'), 'bye: bye {name}\nthanks: thank you\n')
     write(join(root, 'shared/constants.js'), "export const appName = 'My App'\n")
+    write(join(root, 'shared/loader.cjs'), 'module.exports = source => source')
+    write(
+      join(root, 'shared/yaml-loader.cjs'),
+      `module.exports = () => "export default { bye: 'bye {name}' }"`
+    )
     write(join(root, 'package.json'), '{ "name": "@my/app", "version": "1.0.0" }')
   })
 
@@ -85,6 +90,18 @@ export default { en: { ...shared } }
     }
   )
 
+  test.skipIf(isTestFramework('vite'))(
+    'the result of another loader for the format does not change',
+    async () => {
+      const { module } = await bundle(
+        'locales/loader.js',
+        "import shared from '../shared/messages.yaml'\nexport default { ...shared }",
+        { rules: [{ test: /\.yaml$/, use: join(root, 'shared/yaml-loader.cjs') }] }
+      )
+      expect(module).toEqual({ bye: 'bye {name}' })
+    }
+  )
+
   test('the app gets the same file from the bundler', async () => {
     write(
       join(root, 'locales/app.js'),
@@ -107,6 +124,30 @@ const version = \`v\${pkg.version}\`
 export default { version }`
     )
     expect(module).toEqual({ version: 'v1.0.0' })
+  })
+
+  test.skipIf(isTestFramework('vite'))('YAML data is left to the bundler', async () => {
+    const { module } = await bundle(
+      'locales/yaml-data.js',
+      `import data from '../shared/messages.yaml'
+const version = \`v\${data.version}\`
+export default { version }`,
+      {
+        rules: [{ test: /\.yaml$/, type: 'json', parser: { parse: () => ({ version: '1.0.0' }) } }]
+      }
+    )
+    expect(module).toEqual({ version: 'v1.0.0' })
+  })
+
+  test.each([
+    '../shared/messages.json?from=en.json',
+    ...(isTestFramework('vite') ? [] : ['../shared/loader.cjs!../shared/messages.json'])
+  ])('%s is left to the bundler', async source => {
+    const { module } = await bundle(
+      'locales/request.js',
+      `import shared from '${source}'\nexport default { ...shared }`
+    )
+    expect(module).toMatchObject({ bye: 'bye {name}' })
   })
 
   // Vite does not support this

@@ -132,3 +132,57 @@ describe('YAML numbers that JSON cannot write', () => {
     expect(en.list[0].source).toBe('NaN')
   })
 })
+
+describe('YAML values without a value', () => {
+  const source = `en:
+  empty:
+  other: Other
+  nested:
+    empty:
+    after: After
+    lastEmpty:
+  list:
+    -
+    - second
+    - ~
+    -
+`
+
+  for (const type of types) {
+    test(`empty values (${type})`, () => {
+      const { code } = generateYAML(source, { type, filename: '/path/to/en.yaml' })
+      const { en } = evaluate(code, type)
+      expect(en.empty).toBeNull()
+      expect(en.other.source).toBe('Other')
+      expect(en.nested.empty).toBeNull()
+      expect(en.nested.after.source).toBe('After')
+      expect(en.nested.lastEmpty).toBeNull()
+      expect(en.list).toHaveLength(4)
+      expect(en.list[0]).toBeNull()
+      expect(en.list[1].source).toBe('second')
+      expect(en.list[2]).toBeNull()
+      expect(en.list[3]).toBeNull()
+    })
+  }
+
+  test('empty mapping value in flow mapping', () => {
+    const { code } = generateYAML('{ empty:, other: Other }\n', {
+      type: 'bare',
+      filename: '/path/to/en.yaml'
+    })
+    const en = evaluate(code, 'bare')
+    expect(en.empty).toBeNull()
+    expect(en.other.source).toBe('Other')
+  })
+
+  test('forceStringify', () => {
+    const { code } = generateYAML('en:\n  empty:\n  list:\n    -\n', {
+      type: 'bare',
+      forceStringify: true,
+      filename: '/path/to/en.yaml'
+    })
+    const { en } = evaluate(code, 'bare')
+    expect(en.empty.source).toBe('null')
+    expect(en.list[0].source).toBe('null')
+  })
+})

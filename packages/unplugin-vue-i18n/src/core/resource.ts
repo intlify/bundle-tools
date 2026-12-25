@@ -300,26 +300,18 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
     }
     debug(`set ${opts.module}: ${opts.vueI18nAliasPath}`)
 
-    const loader = meta.framework === 'webpack' ? loadWebpack : loadRspack
-    loader()
-      .then(mod => {
-        // eslint-disable-next-line promise/always-return -- ignore
-        if (mod) {
-          compiler.options.plugins.push(
-            // @ts-expect-error -- FIXME: webpack type
-            new mod.DefinePlugin({
-              __VUE_I18N_FULL_INSTALL__: JSON.stringify(opts.fullInstall),
-              __INTLIFY_PROD_DEVTOOLS__: 'false'
-            })
-          )
-          debug(`set __VUE_I18N_FULL_INSTALL__ is '${opts.fullInstall}'`)
-        } else {
-          debug(`ignore vue-i18n feature flags with ${meta.framework}.DefinePlugin`)
-        }
+    // NOTE: this must be synchronous, as the bundler applies the plugins of this list only once, right
+    // after this one (#819). A `DefinePlugin` in the config of the user is applied first, so its values win
+    compiler.options.plugins.push(
+      // @ts-expect-error -- FIXME: webpack type
+      new compiler.webpack.DefinePlugin({
+        __VUE_I18N_FULL_INSTALL__: JSON.stringify(opts.fullInstall),
+        __INTLIFY_DROP_MESSAGE_COMPILER__: JSON.stringify(opts.dropMessageCompiler),
+        __INTLIFY_PROD_DEVTOOLS__: 'false'
       })
-      .catch(_e => {
-        warn(`${meta.framework} not found, please install ${meta.framework}.`)
-      })
+    )
+    debug(`set __VUE_I18N_FULL_INSTALL__ is '${opts.fullInstall}'`)
+    debug(`set __INTLIFY_DROP_MESSAGE_COMPILER__ is '${opts.dropMessageCompiler}'`)
 
     // NOTE: avoid further transformation after i18n resources have been transformed into javascript.
     compiler.options.module.rules.push(
@@ -754,16 +746,6 @@ function generateJsTsBlock(
       throw /^\s*export\s+default\b/m.test(source) ? error : wrappedError
     }
   }
-}
-
-async function loadWebpack() {
-  const mod = await import('webpack')
-  return mod.default || mod
-}
-
-async function loadRspack() {
-  const { rspack } = await import('@rspack/core')
-  return rspack
 }
 
 function generateBundleResources(resources: Set<string>, hmr: boolean) {

@@ -180,7 +180,11 @@ function bundleWebpackLike(
         ...((options.rules as []) || [])
       ]
     },
-    plugins: [new VueLoader(), pluginFn({ include, exclude, ...options })]
+    plugins: [
+      new VueLoader(),
+      pluginFn({ include, exclude, ...options }),
+      ...((options.plugins as []) || [])
+    ]
   }
 
   // @ts-ignore

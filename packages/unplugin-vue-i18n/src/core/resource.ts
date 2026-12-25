@@ -225,6 +225,21 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
     )
   }
 
+  /**
+   * Get the folders to watch for new resources: the given ones and those that have resources, without the ones in
+   * them. A folder with the whole project in it, where a pattern such as `../**\/*.json` starts, is left out
+   */
+  function getWatchDirs(dirs: Iterable<string>, projectDirs: string[]): string[] {
+    const fileDirs = [...(lastResources?.values() || [])].map(path => dirname(path))
+    const watched: string[] = []
+    // The slash at the end sorts a folder right before those in it
+    for (const dir of [...dirs, ...fileDirs].map(dir => `${dir}/`).sort()) {
+      if (projectDirs.some(projectDir => `${projectDir}/`.startsWith(dir))) continue
+      if (!watched.length || !dir.startsWith(watched.at(-1)!)) watched.push(dir)
+    }
+    return watched.map(dir => dir.slice(0, -1))
+  }
+
   /** Whether a changed file adds or removes a resource */
   async function isResourceChange(file: string): Promise<boolean> {
     if (resourcePaths.has(file) || isLinkedResource(file)) return !fs.existsSync(file)
@@ -433,18 +448,11 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         }
       },
 
-      // Vite watches only its root, so add the folders outside of it, but none that has the root in it. A pattern
-      // such as `../**/*.json` starts in such a folder, so also add the folders that have resources
+      // Vite watches only its root, so add the folders outside of it
       configureServer({ config, watcher }) {
         searchResources()
         const root = getRealPath(config.root)
-        const fileDirs = [...(lastResources?.values() || [])].map(path => dirname(path))
-        const watched: string[] = []
-        for (const dir of [...new Set([...resourceDirs, ...fileDirs])].sort()) {
-          const isWatched = [root, ...watched].some(other => isInside(dir, other))
-          if (!isWatched && !isInside(root, dir)) watched.push(dir)
-        }
-        watcher.add(watched)
+        watcher.add(getWatchDirs(resourceDirs, [root]).filter(dir => !isInside(dir, root)))
       },
 
       // the bundled dev server does not call this
@@ -526,12 +534,12 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         if (native?.framework === 'webpack' || native?.framework === 'rspack') {
           const projectDirs = [native.compiler.context, native.compiler.outputPath].map(getRealPath)
           const baseDirs = (opts.include || []).map(pattern => getRealPath(getBaseDir(pattern)))
-          for (const dir of new Set([...baseDirs, ...resourceDirs])) {
-            if (projectDirs.some(projectDir => isInside(projectDir, dir))) {
-              native.loaderContext?.cacheable(false)
-            } else {
-              native.loaderContext?.addContextDependency(dir)
-            }
+          const dirs = [...baseDirs, ...resourceDirs]
+          if (dirs.some(dir => projectDirs.some(projectDir => isInside(projectDir, dir)))) {
+            native.loaderContext?.cacheable(false)
+          }
+          for (const dir of getWatchDirs(dirs, projectDirs)) {
+            native.loaderContext?.addContextDependency(dir)
           }
         }
 

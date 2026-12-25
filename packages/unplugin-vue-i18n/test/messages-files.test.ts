@@ -320,18 +320,22 @@ describe.skipIf(isTestFramework('vite'))('locale files changed on webpack and rs
   })
 
   // the project folder is not watched, as each build changes it
-  test('with a pattern of the whole project', { timeout: 60_000 }, async () => {
-    const { root, write, remove } = createProject(FILES)
-    const locales = await watch(root, [join(root, '**/locales/*.{json,yaml}')])
-    write('it.json', '{ "hello": "hello-it" }')
-    await expect.poll(locales, POLL).toBe('en,fr,it')
-    remove('fr.yaml')
-    await expect.poll(locales, POLL).toBe('en,it')
-    write('fr.yaml', FILES['fr.yaml'])
-    await expect.poll(locales, POLL).toBe('en,fr,it')
-    // a file in a new folder is in the next build
-    write('../other/locales/pt.json', '{ "hello": "hello-pt" }')
-    fs.appendFileSync(join(root, 'src/main.js'), 'console.log(1)\n')
-    await expect.poll(locales, POLL).toBe('en,fr,it,pt')
-  })
+  test.each(['**/locales/*.{json,yaml}', '**/{en,fr,it,pt}.{json,yaml}'])(
+    'with a pattern of the whole project, %s',
+    { timeout: 60_000 },
+    async pattern => {
+      const { root, write, remove } = createProject(FILES)
+      const locales = await watch(root, [join(root, pattern)])
+      write('it.json', '{ "hello": "hello-it" }')
+      await expect.poll(locales, POLL).toBe('en,fr,it')
+      remove('fr.yaml')
+      await expect.poll(locales, POLL).toBe('en,it')
+      write('fr.yaml', FILES['fr.yaml'])
+      await expect.poll(locales, POLL).toBe('en,fr,it')
+      // a file in a new folder is in the next build
+      write('../other/locales/pt.json', '{ "hello": "hello-pt" }')
+      fs.appendFileSync(join(root, 'src/main.js'), 'console.log(1)\n')
+      await expect.poll(locales, POLL).toBe('en,fr,it,pt')
+    }
+  )
 })

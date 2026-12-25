@@ -100,8 +100,8 @@ export function generate(
           (code, [{ start, end }, statement]) => code.slice(0, start) + statement + code.slice(end),
           value
         ),
-        // the lines are the same, also if imports have a new source
-        map: _options.inSourceMap
+        // the input map does not match the code any more if an import has a new source
+        map: imports.size > 0 ? undefined : _options.inSourceMap
       }
     }
   }
@@ -220,14 +220,14 @@ function trackMessages(ast: Program): (variable: Node) => boolean {
     }
   })
 
-  const results = new Map<Node, boolean>()
-  return function isMessages(variable) {
-    if (!results.has(variable)) {
-      results.set(variable, false) // for variables that use each other
-      const goesToMessages = (target: Target) => target === true || (!!target && isMessages(target))
-      results.set(variable, uses.has(variable) && [...uses.get(variable)!].every(goesToMessages))
+  return variable => {
+    // all that the variable goes to, also through other variables. The loop visits what it adds, too
+    const reached = new Set<Target>([variable])
+    for (const target of reached) {
+      if (!target || target === true) continue
+      for (const next of uses.get(target) ?? [undefined]) reached.add(next)
     }
-    return results.get(variable)!
+    return reached.has(true) && !reached.has(undefined)
   }
 }
 

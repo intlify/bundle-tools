@@ -21,6 +21,7 @@ describe('files that a locale file or an `<i18n>` block imports', () => {
     write(join(root, 'shared/messages.json5'), "{\n  // comment\n  bye: 'bye {name}',\n}")
     write(join(root, 'shared/messages.yaml'), 'bye: bye {name}\nthanks: thank you\n')
     write(join(root, 'shared/constants.js'), "export const appName = 'My App'\n")
+    write(join(root, 'shared/messages.js'), "export default { bye: 'bye {name}' }\n")
     write(join(root, 'shared/loader.cjs'), 'module.exports = source => source')
     write(
       join(root, 'shared/yaml-loader.cjs'),
@@ -99,6 +100,15 @@ export default { en: { ...shared } }
     }
   )
 
+  test.skipIf(isTestFramework('vite'))('a query keeps the parser of the bundler', async () => {
+    const { module } = await bundle(
+      'locales/query.js',
+      "import shared from '../shared/messages.yaml?parser'\nexport default { ...shared }",
+      { rules: [{ test: /\.yaml$/, type: 'json', parser: { parse: () => ({ bye: 'parsed' }) } }] }
+    )
+    expect(module).toEqual({ bye: 'parsed' })
+  })
+
   test.skipIf(isTestFramework('vite'))(
     'the result of another loader for the format does not change',
     async () => {
@@ -150,6 +160,7 @@ export default { version }`,
 
   test.each([
     '../shared/messages.json?from=en.json',
+    '../shared/messages.js?intlify-imported',
     ...(isTestFramework('vite') ? [] : ['../shared/loader.cjs!../shared/messages.json'])
   ])('%s is left to the bundler', async source => {
     const { module } = await bundle(

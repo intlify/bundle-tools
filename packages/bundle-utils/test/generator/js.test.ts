@@ -244,6 +244,8 @@ describe(`'transformImport' option`, () => {
     ['const max = () => a.max\nconst a = { ...shared }\nexport default { ...a, max }', 'other'],
     ['export const config = { ...shared }\nexport default { ...config }', 'other'],
     ['var a = { ...b, ...shared }\nvar b = { ...a }\nexport default {}', 'other'],
+    ['var a = { ...b, ...shared }\nvar b = { ...a }\nexport default { ...a }', 'messages'],
+    ['var a = { ...b, ...shared }\nvar b = { ...a }\nexport default { ...a, max: b.max }', 'other'],
     // the parameter is not the import
     ["export default { ...shared, named: shared => shared.named('name') }", 'messages'],
     ['export default { ...shared, named: ({ named }) => named(shared.name) }', 'other']
@@ -292,5 +294,19 @@ export default () => ({ ...a, b: b.b })`,
     expect(code).toBe(`/* 日本語 🎉 */ import a from "./a.json?messages"
 import b from "./b.json?other"
 export default () => ({ ...a, b: b.b })`)
+  })
+
+  test('returns the source map of a function only if no import changes', () => {
+    const inSourceMap = {
+      version: '3',
+      file: 'a.js',
+      sources: ['a.ts'],
+      names: [],
+      mappings: 'AAAA'
+    }
+    const source = "import a from './a.json'\nexport default () => ({ ...a })"
+    const options = { allowDynamic: true, inSourceMap }
+    expect(generate(source, options).map).toBe(inSourceMap)
+    expect(generate(source, { ...options, transformImport }).map).toBeUndefined()
   })
 })

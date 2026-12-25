@@ -41,7 +41,7 @@ const VIRTUAL_PREFIX = '\0'
 // file is compiled although `include` does not match it (#787, #793). Other imports of the same file,
 // such as in the app, stay as they are
 const IMPORTED_QUERY = '?intlify-imported'
-const importedRE = /[?&]intlify-imported\b/
+const importedRE = /\.(?:json5?|ya?ml)\?(?:.*&)?intlify-imported\b/
 
 const supportedFileExtensionsRE = /\.(?:json5?|ya?ml|[c|m]?[j|t]s)$/
 const RE_SFC_I18N_CUSTOM_BLOCK = /\?vue&type=i18n/
@@ -235,7 +235,12 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
       { resourceQuery: RE_SFC_I18N_WEBPACK_CUSTOM_BLOCK, type: 'javascript/auto' },
       // The same for the files that locale files and blocks import. The config of the user can have
       // a rule that reads these formats with `type: 'json'` and its own `parse` function
-      { resourceQuery: importedRE, type: 'javascript/auto', parser: { parse: null } }
+      {
+        test: /\.(json5?|ya?ml)$/,
+        resourceQuery: /[?&]intlify-imported\b/,
+        type: 'javascript/auto',
+        parser: { parse: null }
+      }
     )
 
     // TODO:

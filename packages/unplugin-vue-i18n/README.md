@@ -317,6 +317,8 @@ About details, See the [here](https://vue-i18n.intlify.dev/guide/advanced/optimi
   - named imports, `import * as`, a path with a query, and `with { type: 'text' }`
   - on webpack and Rspack, files that another loader reads, such as `yaml-loader`
 
+  If your webpack or Rspack config has a `parser` for these files, add a query to the path to keep it, such as `'../shared/en.yaml?parser'`.
+
   To compile a file in any case, let this option match it, and do not use another loader for it. The `js` and `ts` files that a resource imports are only compiled this way.
 
   Resources in a linked folder, such as a workspace package in `node_modules`, are matched by the path that goes through the link, also in `exclude`. Point to the folder of the locale files (e.g. `node_modules/@my/locales/lang/**`), as a pattern for the whole package also matches its `package.json`.

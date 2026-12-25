@@ -231,15 +231,17 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
    * are the ones that have an ignored folder in them
    */
   function getWatchDirs(ignored: string[]): string[] {
-    const fileDirs = [...(lastResources?.values() || [])].map(path => dirname(path))
     const watched: string[] = []
     // The slash at the end sorts a folder right before those in it
-    for (const dir of [...resourceDirs, ...fileDirs].map(dir => `${dir}/`).sort()) {
-      if (ignored.some(other => `${other}/`.startsWith(dir))) continue
+    for (const dir of [...resourceDirs, ...getFileDirs()].map(withSlash).sort()) {
+      if (ignored.some(other => withSlash(other).startsWith(dir))) continue
       if (!watched.length || !dir.startsWith(watched.at(-1)!)) watched.push(dir)
     }
     return watched.map(dir => dir.slice(0, -1))
   }
+
+  /** Get the folders that have resources */
+  const getFileDirs = () => new Set([...(lastResources?.values() || [])].map(path => dirname(path)))
 
   /** Whether a changed file adds or removes a resource */
   async function isResourceChange(file: string): Promise<boolean> {
@@ -534,17 +536,17 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         const native = this.getNativeBuildContext?.()
         if (native?.framework === 'webpack' || native?.framework === 'rspack') {
           const { context, outputPath } = native.compiler
+          const fileDirs = getFileDirs()
           const watched = getWatchDirs([
             getRealPath(context),
             getRealPath(outputPath),
-            ...findPackageDirs(lastResources?.values() || [])
+            ...findPackageDirs(fileDirs)
           ])
           for (const dir of watched) native.loaderContext?.addContextDependency(dir)
-          // If a pattern can also match files in other folders, search these in each build
+          // If resources can also be in other folders, search them in each build
           const baseDirs = (opts.include || []).map(pattern => getRealPath(getBaseDir(pattern)))
-          if (!baseDirs.every(dir => watched.some(other => isInside(dir, other)))) {
-            native.loaderContext?.cacheable(false)
-          }
+          const isWatched = (dir: string) => watched.some(other => isInside(dir, other))
+          if (![...baseDirs, ...fileDirs].every(isWatched)) native.loaderContext?.cacheable(false)
         }
 
         return result(code)
@@ -961,17 +963,20 @@ function findResourceDirs(pattern: string, ignore: string[]): string[] {
   }).map(path => path.replace(/\/$/, ''))
 }
 
-/** Find the folders above some files that have a `node_modules` folder in them */
-function findPackageDirs(paths: Iterable<string>): string[] {
-  const dirs = new Set<string>()
-  for (const path of paths) {
-    for (let dir = dirname(path); !dirs.has(dir); dir = dirname(dir)) dirs.add(dir)
+/** Find the folders that have a `node_modules` folder in them, of the given ones and those above them */
+function findPackageDirs(dirs: Iterable<string>): string[] {
+  const all = new Set<string>()
+  for (const start of dirs) {
+    for (let dir = start; !all.has(dir); dir = dirname(dir)) all.add(dir)
   }
-  return [...dirs].filter(dir => fs.existsSync(resolve(dir, 'node_modules')))
+  return [...all].filter(dir => fs.existsSync(resolve(dir, 'node_modules')))
 }
 
+/** Add a slash to the end of a normalized path. The root of the file system already has one */
+const withSlash = (path: string) => (path.endsWith('/') ? path : `${path}/`)
+
 /** Whether a path is a folder or in it. This needs normalized paths, such as those of `getRealPath()` */
-const isInside = (path: string, dir: string) => `${path}/`.startsWith(`${dir}/`)
+const isInside = (path: string, dir: string) => withSlash(path).startsWith(withSlash(dir))
 
 /**
  * Get the two paths of a folder behind a symbolic link, with a slash at the end, from the two paths of a file

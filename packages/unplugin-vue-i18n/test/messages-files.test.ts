@@ -324,6 +324,24 @@ describe.skipIf(isTestFramework('vite'))('locale files changed on webpack and rs
     await expect.poll(locales, POLL).toBe('en,it')
   })
 
+  test(
+    'behind a symbolic link to a package, in the locale folder',
+    { timeout: 60_000 },
+    async () => {
+      const { root, include } = createProject({ 'en.json': FILES['en.json'] })
+      const shared = createProject({ 'fr.yaml': FILES['fr.yaml'] })
+      // its folder is not watched, so it is searched in each build
+      shared.write('node_modules/dep/README.md', '')
+      fs.symlinkSync(shared.path(''), join(root, 'src/locales/shared'), 'junction')
+      const locales = await watch(root, include)
+      shared.write('it.json', '{ "hello": "hello-it" }')
+      fs.appendFileSync(join(root, 'src/main.js'), 'console.log(1)\n')
+      await expect.poll(locales, POLL).toBe('en,fr,it')
+      shared.remove('fr.yaml')
+      await expect.poll(locales, POLL).toBe('en,it')
+    }
+  )
+
   // webpack reads all files of a watched folder, also those of a `node_modules` folder in it
   test.each([
     ['packages/*/locales/**', ['packages/core/locales', 'packages/ui/locales']],

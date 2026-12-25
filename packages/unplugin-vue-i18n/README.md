@@ -301,6 +301,26 @@ About details, See the [here](https://vue-i18n.intlify.dev/guide/advanced/optimi
 
   The i18n custom blocks are always compiled, including the files that they load with `src`. This option does not need to match them.
 
+  A `js` or `ts` resource, or an i18n custom block with `lang="js"` or `lang="ts"`, can import messages from a `json`, `json5`, `yaml` or `yml` file with a default import and a relative path. This file is compiled, too, even if this option does not match it or `exclude` matches it:
+
+  ```js
+  import shared from '../shared/en.json5'
+
+  export default {
+    ...shared,
+    hello: 'Hello, {name}!'
+  }
+  ```
+
+  If this option does not match the file, the import must be used just as messages of the exported object, such as `...shared` or `{ shared }`, also through a condition or a variable. The plugin leaves the following to the bundler, which needs another plugin or loader to read `json5` and `yaml` files:
+  - an import that can be data, such as `pkg.version` of a `package.json` or an argument of a function
+  - named imports, `import * as`, a path with a query, and `with { type: 'text' }`
+  - on webpack and Rspack, files that another loader reads, such as `yaml-loader`
+
+  If your webpack or Rspack config has a `parser` for these files, add a query to the path to keep it, such as `'../shared/en.yaml?parser'`.
+
+  To compile a file in any case, let this option match it, and do not use another loader for it. The `js` and `ts` files that a resource imports are only compiled this way.
+
   Resources in a linked folder, such as a workspace package in `node_modules`, are matched by the path that goes through the link, also in `exclude`. Point to the folder of the locale files (e.g. `node_modules/@my/locales/lang/**`), as a pattern for the whole package also matches its `package.json`.
 
 > [!WARNING]

@@ -121,7 +121,7 @@ export function genResourceHmrCode({ environment }: ViteHookContext, id: string)
   // Vite skips its import analysis for `.json` modules, so do here what it does for the other modules: resolve
   // the import, create `import.meta.hot`, and mark the module as accepting its own update in the module graph.
   // The bundled dev server has no module graph, and needs none of this
-  const mod = /\.json$/.test(id) ? environment?.moduleGraph?.getModuleById(id) : undefined
+  const mod = /\.json(?:$|\?)/.test(id) ? environment?.moduleGraph?.getModuleById(id) : undefined
   if (environment && mod) {
     const { base } = environment.config
     hmrId = `${base}@id/__x00__${INTLIFY_HMR_IMPORT_ID}`

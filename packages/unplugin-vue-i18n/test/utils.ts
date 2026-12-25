@@ -176,7 +176,8 @@ function bundleWebpackLike(
                   rootDir: '.'
                 }
               }
-            }
+            },
+        ...((options.rules as []) || [])
       ]
     },
     plugins: [new VueLoader(), pluginFn({ include, exclude, ...options })]

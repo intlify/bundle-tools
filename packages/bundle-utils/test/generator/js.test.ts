@@ -224,6 +224,17 @@ describe(`'transformImport' option`, () => {
     ['export default () => ({ ...shared })', 'messages'],
     ['export default async function () { return { ...shared } }', 'messages'],
     ['export default () => { const { max } = { ...shared }; return { max } }', 'other'],
+    ['export default url => { if (url) return { ...shared }; return {} }', 'messages'],
+    ['export default url => ({ ...(url ? shared : {}) })', 'messages'],
+    ['export default () => { try { return load() } catch { return shared } }', 'messages'],
+    ['export default () => { if (shared.max) return { ...shared }; return {} }', 'other'],
+    // through other variables
+    ['const common = { ...shared }\nexport default { ...common }', 'messages'],
+    ['export default () => { const a = { ...shared }; const b = { ...a }; return b }', 'messages'],
+    ['export default () => { const a = { ...shared }; const b = { ...a }; return b.max }', 'other'],
+    ['const max = () => a.max\nconst a = { ...shared }\nexport default { ...a, max }', 'other'],
+    ['export const config = { ...shared }\nexport default { ...config }', 'other'],
+    ['var a = { ...b, ...shared }\nvar b = { ...a }\nexport default {}', 'other'],
     // the parameter is not the import
     ["export default { ...shared, named: shared => shared.named('name') }", 'messages'],
     ['export default { ...shared, named: ({ named }) => named(shared.name) }', 'other']
@@ -254,6 +265,12 @@ import './e.json'`
       { transformImport }
     )
     expect(code).toContain(`import ${specifiers} from "${source}"\n`)
+  })
+
+  test.each(['text', 'bytes'])("does not change an import with { type: '%s' }", type => {
+    const statement = `import shared from './shared.json' with { type: '${type}' }\n`
+    const { code } = generate(`${statement}export default { shared }`, { transformImport })
+    expect(code).toContain(statement)
   })
 
   test('changes the imports of a function', () => {

@@ -312,7 +312,9 @@ About details, See the [here](https://vue-i18n.intlify.dev/guide/advanced/optimi
   }
   ```
 
-  A `json` file that this option does not match is compiled only if the import is used just as messages of the exported object, such as `...shared` or `{ shared }`, and not as data, such as `pkg.version` of a `package.json`. The `js` and `ts` files that a resource imports are compiled only if this option matches them.
+  If this option does not match a `json` file, it is compiled only if the import is used just as messages of the exported object, such as `...shared` or `{ shared }`, also through a variable. If it can be data, such as `pkg.version` of a `package.json` or an argument of a function, it is left to the bundler. Other imports are left to the bundler, too, such as named imports, `import * as`, a path with a query or `with { type: 'text' }`.
+
+  To compile a file in any case, let this option match it. This is always needed for the `js` and `ts` files that a resource imports.
 
   Resources in a linked folder, such as a workspace package in `node_modules`, are matched by the path that goes through the link, also in `exclude`. Point to the folder of the locale files (e.g. `node_modules/@my/locales/lang/**`), as a pattern for the whole package also matches its `package.json`.
 

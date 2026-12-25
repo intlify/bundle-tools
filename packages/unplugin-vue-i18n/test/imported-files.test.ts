@@ -109,6 +109,15 @@ export default { version }`
     expect(module).toEqual({ version: 'v1.0.0' })
   })
 
+  // Vite does not support this
+  test.skipIf(isTestFramework('vite'))('the text of a file is left to the bundler', async () => {
+    const { module } = await bundle(
+      'locales/text.js',
+      "import text from '../shared/messages.yaml' with { type: 'text' }\nexport default { text }"
+    )
+    expect(module).toEqual({ text: 'bye: bye {name}\nthanks: thank you\n' })
+  })
+
   test('JS modules are left to the bundler', async () => {
     const { module } = await bundle(
       'locales/constants.js',

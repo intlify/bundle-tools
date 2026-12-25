@@ -94,6 +94,7 @@ export function generate(
           (code, [{ start, end }, statement]) => code.slice(0, start) + statement + code.slice(end),
           value
         ),
+        // the lines are the same, also if imports have a new source
         map: _options.inSourceMap
       }
     }
@@ -137,15 +138,76 @@ function scanAst(ast: Node) {
   return false
 }
 
-// The nodes from `export default` to the messages, also if it is a function that returns them
-const EXPORTED_NODE_TYPES: ReadonlySet<string> = new Set<Node['type']>([
-  'ArrayExpression',
-  'BlockStatement',
-  'ObjectExpression',
-  'Property',
-  'ReturnStatement',
-  'SpreadElement'
-])
+// The children of a node that become a part of its value, or that a function can return
+const VALUE_KEYS: Partial<Record<Node['type'], readonly string[]>> = {
+  ArrayExpression: ['elements'],
+  BlockStatement: ['body'],
+  CatchClause: ['body'],
+  ConditionalExpression: ['consequent', 'alternate'],
+  IfStatement: ['consequent', 'alternate'],
+  LogicalExpression: ['left', 'right'],
+  ObjectExpression: ['properties'],
+  Property: ['value'],
+  ReturnStatement: ['argument'],
+  SpreadElement: ['argument'],
+  SwitchCase: ['consequent'],
+  SwitchStatement: ['cases'],
+  TryStatement: ['block', 'handler', 'finalizer']
+}
+
+/**
+ * Get a function that tells whether a variable is only used as messages of the exported object, directly
+ * or through other variables. Otherwise it can be data, such as `pkg` in `pkg.version`, or in
+ * `const config = { ...pkg }` if there is a `config.version`
+ */
+function trackMessages(ast: Program): (variable: Node) => boolean {
+  // where a value goes: to the exported messages (`true`), to a variable (its node) or somewhere else
+  type Target = Node | true | undefined
+  const targets = new Map<Node, Target>()
+  const uses = new Map<Node, Set<Target>>()
+
+  // find all variables first, as functions can use the ones below them
+  const scopeTracker = new ScopeTracker({ preserveExitedScopes: true })
+  walk(ast, { scopeTracker })
+  scopeTracker.freeze()
+
+  walk(ast, {
+    scopeTracker,
+    enter(node, parent, { key }) {
+      if (node.type === 'ImportDeclaration') this.skip()
+
+      if (node.type === 'ExportDefaultDeclaration') {
+        // the messages, or a function that returns them
+        const { declaration } = node
+        targets.set('body' in declaration ? declaration.body! : declaration, true)
+      } else if (node.type === 'VariableDeclaration' && parent?.type !== 'ExportNamedDeclaration') {
+        for (const { id, init } of node.declarations) {
+          if (init) targets.set(init, id)
+        }
+      } else if (parent && VALUE_KEYS[parent.type]?.includes(key as string)) {
+        targets.set(node, targets.get(parent))
+      }
+
+      if (node.type !== 'Identifier') return
+      // the name of a property is not a variable: `{ shared: 'a message' }` and `messages.shared`
+      if (parent?.type === 'Property' && !parent.computed && key === 'key') return
+      if (parent?.type === 'MemberExpression' && !parent.computed && key === 'property') return
+
+      const variable = scopeTracker.getDeclaration(node.name)?.node
+      if (variable && variable !== node) {
+        uses.set(variable, (uses.get(variable) ?? new Set()).add(targets.get(node)))
+      }
+    }
+  })
+
+  // `path` is for variables that use each other
+  return function isMessages(variable, path: Node[] = []): boolean {
+    if (!uses.has(variable) || path.includes(variable)) return false
+    return [...uses.get(variable)!].every(
+      target => target === true || (!!target && isMessages(target, [...path, variable]))
+    )
+  }
+}
 
 /** Get the new code of the import statements whose source `transformImport` changes */
 function transformImports(
@@ -158,47 +220,16 @@ function transformImports(
     return statements
   }
 
-  // whether each variable is only used as messages of the exported object. An object elsewhere, such
-  // as `const config = { ...pkg }`, can be data
-  const messages = new Map<string, boolean>()
-  const exported = new Set<Node>()
-  const scopeTracker = new ScopeTracker()
-  walk(ast, {
-    scopeTracker,
-    enter(node, parent) {
-      if (node.type === 'ImportDeclaration') this.skip()
-      if (node.type === 'ExportDefaultDeclaration') exported.add(node)
-
-      const isExported = parent != null && exported.has(parent)
-      if (
-        isExported &&
-        (parent.type === 'ExportDefaultDeclaration' || EXPORTED_NODE_TYPES.has(node.type))
-      ) {
-        exported.add(node)
-      }
-
-      if (node.type !== 'Identifier') return
-      // the name of a property is not a variable: `{ shared: 'a message' }` and `messages.shared`
-      if (parent?.type === 'Property' && !parent.computed && parent.value !== node) return
-      if (parent?.type === 'MemberExpression' && !parent.computed && parent.object !== node) return
-      // nor is a parameter with the same name the import: `shared => shared.named('name')`
-      const declaration = scopeTracker.getDeclaration(node.name)
-      if (declaration && declaration.type !== 'Import') return
-
-      const isMessages =
-        isExported &&
-        (parent.type === 'SpreadElement' || (parent.type === 'Property' && parent.value === node))
-      messages.set(node.name, isMessages && messages.get(node.name) !== false)
-    }
-  })
-
+  const isMessages = trackMessages(ast)
   for (const node of ast.body) {
     if (node.type !== 'ImportDeclaration' || node.specifiers.length !== 1) continue
     const [specifier] = node.specifiers
     if (!isDefaultImport(specifier)) continue
+    // `with { type: 'text' }` asks the bundler for the text of the file, not for messages
+    if (node.attributes.some(({ value }) => value.value !== 'json')) continue
 
     const { value, start, end } = node.source
-    const newValue = transformImport(value, messages.get(specifier.local.name) === true)
+    const newValue = transformImport(value, isMessages(specifier))
     if (newValue !== value) {
       const [before, after] = [source.slice(node.start, start), source.slice(end, node.end)]
       statements.set(node, before + JSON.stringify(newValue) + after)

@@ -297,6 +297,8 @@ About details, See the [here](https://vue-i18n.intlify.dev/guide/advanced/optimi
   - ts
   ```
 
+  Other files that a pattern matches, such as a `README.md` or a `.d.ts` file, are ignored.
+
   If nothing is specified for this option, i.e. `undefined`, nothing is done to the resource in the above format.
 
   The i18n custom blocks are always compiled, including the files that they load with `src`. This option does not need to match them.

@@ -2,7 +2,7 @@ import rspack from '@rspack/core'
 import vue from '@vitejs/plugin-vue'
 import fs from 'node:fs'
 import os from 'node:os'
-import { dirname, isAbsolute, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { createServer as createServer6 } from 'rollup-vite'
 import { createServer as createServer8 } from 'vite'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -24,8 +24,9 @@ type DevServer = {
   environments: { client: Environment; ssr: Environment }
 }
 type HotUpdate = { file: string; modules: { id: string | null }[] }
-type Stats = { hasErrors: () => boolean }
+type Stats = { hasErrors: () => boolean; compilation: { contextDependencies: Iterable<string> } }
 type Compiler = {
+  run: (handler: (err: Error | null, stats?: Stats) => void) => void
   watch: (
     options: object,
     handler: (err: Error | null, stats?: Stats) => void
@@ -267,12 +268,11 @@ describe.skipIf(isTestFramework('vite'))('locale files changed on webpack and rs
   const FILES = { 'en.json': '{ "hello": "hello-en" }', 'fr.yaml': 'hello: hello-fr' }
   const POLL = { timeout: 10_000 }
 
-  // Start a watch mode. The function that this returns gets the locales of the last build
-  async function watch(root: string, include: string[]) {
+  function createCompiler(root: string, include: string[]): Compiler {
     fs.writeFileSync(join(root, 'src/main.js'), `${IMPORT_BUNDLE}export default messages\n`)
     const rspackLike = isTestFramework('rspack')
     const compile = (rspackLike ? rspack : webpack) as unknown as (options: object) => Compiler
-    const compiler = compile({
+    return compile({
       mode: 'development',
       devtool: false,
       context: root,
@@ -280,6 +280,11 @@ describe.skipIf(isTestFramework('vite'))('locale files changed on webpack and rs
       output: { path: join(root, 'dist'), filename: 'bundle.js' },
       plugins: [(rspackLike ? rspackPlugin : webpackPlugin)({ include })]
     })
+  }
+
+  // Start a watch mode. The function that this returns gets the locales of the last build
+  async function watch(root: string, include: string[]) {
+    const compiler = createCompiler(root, include)
     let locales = ''
     const watching = compiler.watch({ poll: 50, aggregateTimeout: 50 }, (err, stats) => {
       const code = fs.readFileSync(join(root, 'dist/bundle.js'), 'utf8')
@@ -317,6 +322,25 @@ describe.skipIf(isTestFramework('vite'))('locale files changed on webpack and rs
     await expect.poll(locales, POLL).toBe('en,fr,it')
     shared.remove('fr.yaml')
     await expect.poll(locales, POLL).toBe('en,it')
+  })
+
+  // webpack reads all files of a watched folder, also those of a `node_modules` folder in it
+  test.each([
+    ['packages/*/locales/**', ['packages/core/locales', 'packages/ui/locales']],
+    ['packages/**/en.json', ['packages/core/locales', 'packages/ui/locales']],
+    ['packages/core/**/en.json', ['packages/core']]
+  ])('the watched folders of %s', { timeout: 60_000 }, async (pattern, folders) => {
+    const { root } = createProject({})
+    const shared = createProject({})
+    for (const dir of ['core/locales', 'ui', 'ui/locales', 'ui/node_modules/dep']) {
+      shared.write(`../../packages/${dir}/en.json`, '{}')
+    }
+    const compiler = createCompiler(root, [join(shared.root, pattern)])
+    const stats = await new Promise<Stats>(resolve => compiler.run((_, stats) => resolve(stats!)))
+    const watched = [...stats.compilation.contextDependencies].filter(dir =>
+      dir.includes(basename(shared.root))
+    )
+    expect(watched.sort()).toEqual(folders.map(dir => shared.path(`../../${dir}`)))
   })
 
   // the project folder is not watched, as each build changes it

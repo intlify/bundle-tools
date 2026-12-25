@@ -226,15 +226,16 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
   }
 
   /**
-   * Get the folders to watch for new resources: the given ones and those that have resources, without the ones in
-   * them. A folder with the whole project in it, where a pattern such as `../**\/*.json` starts, is left out
+   * Get the folders to watch for new resources: those where the last wildcards of a pattern start, such as each
+   * `locales` folder of `/src/**\/locales/*.json`, and those that have resources. Nested ones are left out, and so
+   * are the ones that have an ignored folder in them
    */
-  function getWatchDirs(dirs: Iterable<string>, projectDirs: string[]): string[] {
+  function getWatchDirs(ignored: string[]): string[] {
     const fileDirs = [...(lastResources?.values() || [])].map(path => dirname(path))
     const watched: string[] = []
     // The slash at the end sorts a folder right before those in it
-    for (const dir of [...dirs, ...fileDirs].map(dir => `${dir}/`).sort()) {
-      if (projectDirs.some(projectDir => `${projectDir}/`.startsWith(dir))) continue
+    for (const dir of [...resourceDirs, ...fileDirs].map(dir => `${dir}/`).sort()) {
+      if (ignored.some(other => `${other}/`.startsWith(dir))) continue
       if (!watched.length || !dir.startsWith(watched.at(-1)!)) watched.push(dir)
     }
     return watched.map(dir => dir.slice(0, -1))
@@ -452,7 +453,7 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
       configureServer({ config, watcher }) {
         searchResources()
         const root = getRealPath(config.root)
-        watcher.add(getWatchDirs(resourceDirs, [root]).filter(dir => !isInside(dir, root)))
+        watcher.add(getWatchDirs([root]).filter(dir => !isInside(dir, root)))
       },
 
       // the bundled dev server does not call this
@@ -528,18 +529,21 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
           this.addWatchFile(p)
         }
 
-        // webpack and rspack: watch the folders to notice new files. Each build changes a folder with the whole
-        // project in it, so load the bundle in each build instead
+        // webpack and rspack: watch the folders to notice new files. Leave out the ones that have the output in
+        // them, as each build changes it, or a `node_modules` folder, as webpack reads all files of a folder
         const native = this.getNativeBuildContext?.()
         if (native?.framework === 'webpack' || native?.framework === 'rspack') {
-          const projectDirs = [native.compiler.context, native.compiler.outputPath].map(getRealPath)
+          const { context, outputPath } = native.compiler
+          const watched = getWatchDirs([
+            getRealPath(context),
+            getRealPath(outputPath),
+            ...findPackageDirs(lastResources?.values() || [])
+          ])
+          for (const dir of watched) native.loaderContext?.addContextDependency(dir)
+          // If a pattern can also match files in other folders, search these in each build
           const baseDirs = (opts.include || []).map(pattern => getRealPath(getBaseDir(pattern)))
-          const dirs = [...baseDirs, ...resourceDirs]
-          if (dirs.some(dir => projectDirs.some(projectDir => isInside(projectDir, dir)))) {
+          if (!baseDirs.every(dir => watched.some(other => isInside(dir, other)))) {
             native.loaderContext?.cacheable(false)
-          }
-          for (const dir of getWatchDirs(dirs, projectDirs)) {
-            native.loaderContext?.addContextDependency(dir)
           }
         }
 
@@ -955,6 +959,15 @@ function findResourceDirs(pattern: string, ignore: string[]): string[] {
     expandDirectories: false,
     absolute: true
   }).map(path => path.replace(/\/$/, ''))
+}
+
+/** Find the folders above some files that have a `node_modules` folder in them */
+function findPackageDirs(paths: Iterable<string>): string[] {
+  const dirs = new Set<string>()
+  for (const path of paths) {
+    for (let dir = dirname(path); !dirs.has(dir); dir = dirname(dir)) dirs.add(dir)
+  }
+  return [...dirs].filter(dir => fs.existsSync(resolve(dir, 'node_modules')))
 }
 
 /** Whether a path is a folder or in it. This needs normalized paths, such as those of `getRealPath()` */

@@ -161,42 +161,66 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
   // real path, which `include` does not match (#779)
   let linkedResourcePaths = new Set<string>()
   const isLinkedResource = (path: string) => linkedResourcePaths.has(normalizeResourcePath(path))
+  // The folders behind these links since the start: the path in `include`, and the real path
+  const linkedDirs = new Map<string, string>()
+
+  /** Get the real path of a file or a folder. If it is behind a symbolic link, remember the link */
+  function followLink(path: string): string {
+    const realPath = getRealPath(path)
+    if (realPath !== path) linkedDirs.set(...getLinkedDir(path, realPath))
+    return realPath
+  }
+
+  let isFirstSearch = true
 
   /** Search the resources again, as files can be added and removed while a dev server or a watch mode runs (#794) */
   function searchResources() {
     const paths = new Set<string>()
     const linkedPaths = new Set<string>()
     for (const inc of opts.include || []) {
+      followLink(getBaseDir(inc))
       for (const resourcePath of globSync(inc, {
         ignore: opts.exclude,
         expandDirectories: false,
         absolute: true
       })) {
         if (!canHaveMessages(resourcePath)) continue
+        // Editors create a file empty, so wait for its messages, unless it is there from the start
+        if (!isFirstSearch && !resourcePaths.has(resourcePath) && isEmpty(resourcePath)) continue
         paths.add(resourcePath)
         knownPaths.add(resourcePath)
-        const realPath = getRealPath(resourcePath)
+        const realPath = followLink(resourcePath)
         if (realPath !== resourcePath) {
           linkedPaths.add(realPath)
         }
       }
     }
+    isFirstSearch = false
     if (isSameSet(paths, resourcePaths) && isSameSet(linkedPaths, linkedResourcePaths)) return
     resourcePaths = paths
     linkedResourcePaths = linkedPaths
   }
 
-  /** The folders where the patterns of `include` start */
-  const getBaseDirs = () => [
-    ...new Set((opts.include || []).map(pattern => getRealPath(getBaseDir(pattern))))
-  ]
+  /** The folders to watch for new resources: where the patterns of `include` start, and those of other links */
+  function getResourceDirs(): Set<string> {
+    const dirs = new Set((opts.include || []).map(pattern => getRealPath(getBaseDir(pattern))))
+    for (const path of linkedResourcePaths) {
+      if (![...dirs].some(dir => isInside(path, dir))) dirs.add(dirname(path))
+    }
+    return dirs
+  }
 
-  /** Whether a changed file adds or removes a resource. Editors create a file empty, so wait for its messages */
+  /** Whether a changed file adds or removes a resource */
   async function isResourceChange(file: string): Promise<boolean> {
     if (resourcePaths.has(file) || isLinkedResource(file)) return !fs.existsSync(file)
-    if (!canHaveMessages(file)) return false
-    if (!fs.statSync(file, { throwIfNoEntry: false })?.size) return false
-    return (await getFilter())(file)
+    if (!canHaveMessages(file) || isEmpty(file)) return false
+    const filter = await getFilter()
+    if (filter(file)) return true
+    // This can be the real path of a file behind a link, which `include` does not match
+    const path = normalizeResourcePath(file)
+    return [...linkedDirs].some(
+      ([dir, realDir]) => path.startsWith(realDir) && filter(dir + path.slice(realDir.length))
+    )
   }
 
   // The resources of the bundle that each environment of the Vite dev server has loaded
@@ -470,7 +494,7 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         const native = this.getNativeBuildContext?.()
         if (native?.framework === 'webpack' || native?.framework === 'rspack') {
           const { context, outputPath } = native.compiler
-          for (const dir of getBaseDirs()) {
+          for (const dir of getResourceDirs()) {
             if (isInside(context, dir) || isInside(outputPath, dir)) {
               native.loaderContext?.cacheable(false)
             } else {
@@ -878,6 +902,24 @@ function getBaseDir(pattern: string): string {
 
 const isInside = (path: string, dir: string) =>
   `${normalizeResourcePath(path)}/`.startsWith(`${normalizeResourcePath(dir)}/`)
+
+/**
+ * Get the two paths of a folder behind a symbolic link, with a slash at the end, from the two paths of a file
+ * in it. The end of these is the same: `/app/locales/en.json` and `/shared/en.json` give `/app/locales/` and
+ * `/shared/`
+ */
+function getLinkedDir(path: string, realPath: string): [string, string] {
+  const parts = path.split('/')
+  const realParts = realPath.split('/')
+  while (parts.at(-1) === realParts.at(-1)) {
+    parts.pop()
+    realParts.pop()
+  }
+  return [`${parts.join('/')}/`, `${realParts.join('/')}/`]
+}
+
+/** Whether a file has no content yet, or is not there */
+const isEmpty = (path: string) => !fs.statSync(path, { throwIfNoEntry: false })?.size
 
 function isSameSet(a: Set<string>, b: Set<string>): boolean {
   return a.size === b.size && [...a].every(value => b.has(value))

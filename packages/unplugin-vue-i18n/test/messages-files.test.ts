@@ -68,10 +68,15 @@ describe.skipIf(!isTestFramework('vite'))('locale files changed on the Vite dev 
   // server updates in each environment: the ids of the modules, without the root
   async function start(
     files: Record<string, string>,
-    { main, link, ...options }: PluginOptions & { main?: string; link?: string } = {}
+    {
+      main,
+      link,
+      pattern = '**',
+      ...options
+    }: PluginOptions & { main?: string; link?: string; pattern?: string } = {}
   ) {
     const project = createProject(files)
-    const { root, path, include } = project
+    const { root, path } = project
     if (link) {
       fs.mkdirSync(path(''), { recursive: true })
       // `junction` needs no privileges on Windows
@@ -96,7 +101,7 @@ describe.skipIf(!isTestFramework('vite'))('locale files changed on the Vite dev 
       logLevel: 'silent',
       appType: 'custom',
       server: { middlewareMode: true, ws: false, watch: null },
-      plugins: [vue(), vueI18n({ include, ...options }), recorder]
+      plugins: [vue(), vueI18n({ include: [path(pattern)], ...options }), recorder]
     })
     cleanups.unshift(() => server.close())
 
@@ -182,9 +187,13 @@ describe.skipIf(!isTestFramework('vite'))('locale files changed on the Vite dev 
     const { write, emit, loadBundle } = await start({ 'en.json': '{ "hello": "hi" }' })
     write('it.json', '')
     expect(await emit('add', 'it.json')).toEqual(NOTHING)
+    // also if another file is added in the meantime
+    write('pt.json', '{ "hello": "ola" }')
+    expect(await emit('add', 'pt.json')).toEqual(RELOADED)
+    expect(await loadBundle()).toEqual(['en.json', 'pt.json'])
     write('it.json', '{ "hello": "ciao" }')
     expect(await emit('change', 'it.json')).toEqual(RELOADED)
-    expect(await loadBundle()).toEqual(['en.json', 'it.json'])
+    expect(await loadBundle()).toEqual(['en.json', 'it.json', 'pt.json'])
   })
 
   test.each(['.en.json.swp', '4913', 'README.md', '.it.json', 'draft/it.json', '../it.json'])(
@@ -207,12 +216,25 @@ describe.skipIf(!isTestFramework('vite'))('locale files changed on the Vite dev 
   })
 
   // Vite watches the real path of a file behind a link, which `include` does not match
-  test('a removed file behind a symbolic link', async () => {
+  test.each(['**', 'linked/**'])('files behind a symbolic link, %s', async pattern => {
     const shared = createProject({ 'en.json': '{}', 'fr.yaml': 'hello: a' })
-    const { emit, loadBundle } = await start({}, { link: shared.path('') })
+    const { emit, loadBundle } = await start({}, { link: shared.path(''), pattern })
     expect(await loadBundle()).toEqual(['en.json', 'fr.yaml'])
     shared.remove('fr.yaml')
     expect(await emit('unlink', shared.path('fr.yaml'))).toEqual(RELOADED)
+    expect(await loadBundle()).toEqual(['en.json'])
+    shared.write('it/common.yaml', 'hello: ciao')
+    expect(await emit('add', shared.path('it/common.yaml'))).toEqual(RELOADED)
+    expect(await loadBundle()).toEqual(['en.json', 'it/common.yaml'])
+  })
+
+  test('the first file behind a symbolic link', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    cleanups.push(() => warn.mockRestore())
+    const shared = createProject({ 'README.md': '# Locales' })
+    const { emit, loadBundle } = await start({}, { link: shared.path(''), pattern: 'linked/**' })
+    shared.write('en.json', '{ "hello": "hi" }')
+    expect(await emit('add', shared.path('en.json'))).toEqual(RELOADED)
     expect(await loadBundle()).toEqual(['en.json'])
   })
 })
@@ -250,11 +272,26 @@ describe.skipIf(isTestFramework('vite'))('locale files changed on webpack and rs
   test('are in the next build of the watch mode', { timeout: 60_000 }, async () => {
     const { root, write, remove, include } = createProject(FILES)
     const locales = await watch(root, include)
-    // an unsaved file of an editor
+    // an unsaved file and an empty new file of an editor
     write('#it.json#', '{ "hello": "hel')
+    write('pt.json', '')
     write('it.json', '{ "hello": "hello-it" }')
     await expect.poll(locales, POLL).toBe('en,fr,it')
+    write('pt.json', '{ "hello": "hello-pt" }')
+    await expect.poll(locales, POLL).toBe('en,fr,it,pt')
     remove('fr.yaml')
+    await expect.poll(locales, POLL).toBe('en,it,pt')
+  })
+
+  test('behind a symbolic link in node_modules', { timeout: 60_000 }, async () => {
+    const { root } = createProject({})
+    const shared = createProject(FILES)
+    fs.mkdirSync(join(root, 'node_modules/@my'), { recursive: true })
+    fs.symlinkSync(shared.root, join(root, 'node_modules/@my/locales'), 'junction')
+    const locales = await watch(root, [join(root, 'node_modules/@my/*/src/locales/**')])
+    shared.write('it.json', '{ "hello": "hello-it" }')
+    await expect.poll(locales, POLL).toBe('en,fr,it')
+    shared.remove('fr.yaml')
     await expect.poll(locales, POLL).toBe('en,it')
   })
 

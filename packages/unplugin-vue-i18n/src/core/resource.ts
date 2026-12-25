@@ -225,6 +225,24 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
     )
   }
 
+  /**
+   * Get the folders to watch for new resources: those where the last wildcards of a pattern start, such as each
+   * `locales` folder of `/src/**\/locales/*.json`, and those that have resources. Nested ones are left out, and so
+   * are the ones that have an ignored folder in them
+   */
+  function getWatchDirs(ignored: string[]): string[] {
+    const watched: string[] = []
+    // The slash at the end sorts a folder right before those in it
+    for (const dir of [...resourceDirs, ...getFileDirs()].map(withSlash).sort()) {
+      if (ignored.some(other => withSlash(other).startsWith(dir))) continue
+      if (!watched.length || !dir.startsWith(watched.at(-1)!)) watched.push(dir)
+    }
+    return watched.map(dir => dir.slice(0, -1))
+  }
+
+  /** Get the folders that have resources */
+  const getFileDirs = () => new Set([...(lastResources?.values() || [])].map(path => dirname(path)))
+
   /** Whether a changed file adds or removes a resource */
   async function isResourceChange(file: string): Promise<boolean> {
     if (resourcePaths.has(file) || isLinkedResource(file)) return !fs.existsSync(file)
@@ -433,18 +451,11 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         }
       },
 
-      // Vite watches only its root, so add the folders outside of it, but none that has the root in it. A pattern
-      // such as `../**/*.json` starts in such a folder, so also add the folders that have resources
+      // Vite watches only its root, so add the folders outside of it
       configureServer({ config, watcher }) {
         searchResources()
         const root = getRealPath(config.root)
-        const fileDirs = [...(lastResources?.values() || [])].map(path => dirname(path))
-        const watched: string[] = []
-        for (const dir of [...new Set([...resourceDirs, ...fileDirs])].sort()) {
-          const isWatched = [root, ...watched].some(other => isInside(dir, other))
-          if (!isWatched && !isInside(root, dir)) watched.push(dir)
-        }
-        watcher.add(watched)
+        watcher.add(getWatchDirs([root]).filter(dir => !isInside(dir, root)))
       },
 
       // the bundled dev server does not call this
@@ -520,19 +531,22 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
           this.addWatchFile(p)
         }
 
-        // webpack and rspack: watch the folders to notice new files. Each build changes a folder with the whole
-        // project in it, so load the bundle in each build instead
+        // webpack and rspack: watch the folders to notice new files. Leave out the ones that have the output in
+        // them, as each build changes it, or a `node_modules` folder, as webpack reads all files of a folder
         const native = this.getNativeBuildContext?.()
         if (native?.framework === 'webpack' || native?.framework === 'rspack') {
-          const projectDirs = [native.compiler.context, native.compiler.outputPath].map(getRealPath)
+          const { context, outputPath } = native.compiler
+          const fileDirs = getFileDirs()
+          const watched = getWatchDirs([
+            getRealPath(context),
+            getRealPath(outputPath),
+            ...findPackageDirs(fileDirs)
+          ])
+          for (const dir of watched) native.loaderContext?.addContextDependency(dir)
+          // If resources can also be in other folders, search them in each build
           const baseDirs = (opts.include || []).map(pattern => getRealPath(getBaseDir(pattern)))
-          for (const dir of new Set([...baseDirs, ...resourceDirs])) {
-            if (projectDirs.some(projectDir => isInside(projectDir, dir))) {
-              native.loaderContext?.cacheable(false)
-            } else {
-              native.loaderContext?.addContextDependency(dir)
-            }
-          }
+          const isWatched = (dir: string) => watched.some(other => isInside(dir, other))
+          if (![...baseDirs, ...fileDirs].every(isWatched)) native.loaderContext?.cacheable(false)
         }
 
         return result(code)
@@ -949,8 +963,20 @@ function findResourceDirs(pattern: string, ignore: string[]): string[] {
   }).map(path => path.replace(/\/$/, ''))
 }
 
+/** Find the folders that have a `node_modules` folder in them, of the given ones and those above them */
+function findPackageDirs(dirs: Iterable<string>): string[] {
+  const all = new Set<string>()
+  for (const start of dirs) {
+    for (let dir = start; !all.has(dir); dir = dirname(dir)) all.add(dir)
+  }
+  return [...all].filter(dir => fs.existsSync(resolve(dir, 'node_modules')))
+}
+
+/** Add a slash to the end of a normalized path. The root of the file system already has one */
+const withSlash = (path: string) => (path.endsWith('/') ? path : `${path}/`)
+
 /** Whether a path is a folder or in it. This needs normalized paths, such as those of `getRealPath()` */
-const isInside = (path: string, dir: string) => `${path}/`.startsWith(`${dir}/`)
+const isInside = (path: string, dir: string) => withSlash(path).startsWith(withSlash(dir))
 
 /**
  * Get the two paths of a folder behind a symbolic link, with a slash at the end, from the two paths of a file

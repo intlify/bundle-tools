@@ -223,6 +223,7 @@ describe(`'transformImport' option`, () => {
     ['const config = { shared }\nexport default { max: config.shared.max }', 'other'],
     ['export default () => ({ ...shared })', 'messages'],
     ['export default async function () { return { ...shared } }', 'messages'],
+    ['export default async () => ({ ...(await shared) })', 'messages'],
     ['export default () => { const { max } = { ...shared }; return { max } }', 'other'],
     ['export default url => { if (url) return { ...shared }; return {} }', 'messages'],
     ['export default url => ({ ...(url ? shared : {}) })', 'messages'],

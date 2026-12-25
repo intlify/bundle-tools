@@ -68,6 +68,15 @@ export default { en: { ...shared } }
     expect(module.__i18n[0].resource.en).toMatchObject({ bye: COMPILED })
   })
 
+  test('YAML messages that look like a JS module are compiled', async () => {
+    write(join(root, 'shared/key.yaml'), 'export default {a}: bye {name}\n')
+    const { module } = await bundle(
+      'locales/key.js',
+      "import shared from '../shared/key.yaml'\nexport default { ...shared }"
+    )
+    expect(module).toMatchObject({ 'export default {a}': COMPILED })
+  })
+
   test('messages of a file that `exclude` matches are compiled', async () => {
     const { module } = await bundle(
       'locales/exclude.js',

@@ -148,6 +148,7 @@ function scanAst(ast: Node) {
 function isPartOf(node: Node, parent: Node): boolean {
   switch (parent.type) {
     case 'ArrayExpression':
+    case 'AwaitExpression':
     case 'ObjectExpression':
     case 'SpreadElement':
       return true

@@ -43,9 +43,6 @@ const VIRTUAL_PREFIX = '\0'
 const IMPORTED_QUERY = '?intlify-imported'
 const importedRE = /[?&]intlify-imported\b/
 
-/** A JS module that another loader, such as `yaml-loader`, has made of a JSON, JSON5 or YAML file */
-const loadedRE = /^(?:export default|module\.exports =)\s*[[{(]/m
-
 const supportedFileExtensionsRE = /\.(?:json5?|ya?ml|[c|m]?[j|t]s)$/
 const RE_SFC_I18N_CUSTOM_BLOCK = /\?vue&type=i18n/
 const RE_SFC_I18N_WEBPACK_CUSTOM_BLOCK = /blockType=i18n/
@@ -456,7 +453,7 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         markImport(source, isMessages, filename, filter)
       // a file that a locale file or an `<i18n>` block imports
       const isImported = importedRE.test(id)
-      if (isImported && loadedRE.test(code)) return
+      if (isImported && isLoaded(code, filename)) return
 
       const context = this as ViteHookContext
       const hmr = ctx.hmr && isClient(context)
@@ -807,6 +804,11 @@ function markImport(
   // This leaves out paths with a query, or with a webpack loader (`./loader.js!./shared.json`)
   if (!isMessages || !/^\.\.?\/[^?!]*\.(?:json5?|ya?ml)$/.test(source)) return source
   return filter(getRealPath(resolve(dirname(importer), source))) ? source : source + IMPORTED_QUERY
+}
+
+/** Whether another loader, such as `yaml-loader`, has made a JS module of a JSON, JSON5 or YAML file */
+function isLoaded(code: string, path: string): boolean {
+  return /^(?:export default|module\.exports =)\s*[[{(]/m.test(code) && code !== readFile(path)
 }
 
 function readFile(path: string): string {

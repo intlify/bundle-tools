@@ -222,7 +222,7 @@ overrides:
   '@intlify/shared': ~11.6.0
   '@intlify/message-compiler': ~11.6.0
   '@intlify/core-base': ~11.6.0
-  vue-i18n: ~11.5.0
+  vue-i18n: ~11.6.0
   petite-vue-i18n: ~11.6.0
 
 importers:
@@ -329,8 +329,8 @@ importers:
         specifier: catalog:vue
         version: 3.5.34(typescript@6.0.3)
       vue-i18n:
-        specifier: ~11.5.0
-        version: 11.5.2(vue@3.5.34(typescript@6.0.3))
+        specifier: ~11.6.0
+        version: 11.6.0(vue@3.5.34(typescript@6.0.3))
     devDependencies:
       '@vitejs/plugin-vue':
         specifier: catalog:vite
@@ -348,8 +348,8 @@ importers:
         specifier: catalog:vue
         version: 3.5.34(typescript@6.0.3)
       vue-i18n:
-        specifier: ~11.5.0
-        version: 11.5.2(vue@3.5.34(typescript@6.0.3))
+        specifier: ~11.6.0
+        version: 11.6.0(vue@3.5.34(typescript@6.0.3))
     devDependencies:
       babel-loader:
         specifier: ^10.0.0
@@ -411,7 +411,7 @@ importers:
         version: 11.6.0
       '@intlify/vue-i18n-extensions':
         specifier: ^9.0.0
-        version: 9.0.0(@intlify/shared@11.6.0)(vue-i18n@11.5.2(vue@3.5.34(typescript@6.0.3)))(vue@3.5.34(typescript@6.0.3))
+        version: 9.0.0(@intlify/shared@11.6.0)(vue-i18n@11.6.0(vue@3.5.34(typescript@6.0.3)))(vue@3.5.34(typescript@6.0.3))
       '@rollup/pluginutils':
         specifier: ^5.1.0
         version: 5.3.0(rollup@4.60.3)
@@ -437,8 +437,8 @@ importers:
         specifier: catalog:vue
         version: 3.5.34(typescript@6.0.3)
       vue-i18n:
-        specifier: ~11.5.0
-        version: 11.5.2(vue@3.5.34(typescript@6.0.3))
+        specifier: ~11.6.0
+        version: 11.6.0(vue@3.5.34(typescript@6.0.3))
     devDependencies:
       '@intlify/core-base':
         specifier: ~11.6.0
@@ -1008,10 +1008,6 @@ packages:
     resolution: {integrity: sha512-5v+i88tHejLpY1ERiuqZbWzh/qbOB0KsswoynRJ/TXsWOyiWTB5UM9iis3FKcAX5LEMz+BVSeRTDhl122Sm+6g==}
     engines: {node: '>= 22'}
 
-  '@intlify/devtools-types@11.5.2':
-    resolution: {integrity: sha512-PCtkkX9KTSXAf+Ef0G4RlnSvzMiqTKrBR8n6q768Jxh9NDOZ+IWmryqTYrV1m0urpZASvhXtvqhKaicJ7r+wFQ==}
-    engines: {node: '>= 22'}
-
   '@intlify/devtools-types@11.6.0':
     resolution: {integrity: sha512-LAAiDxPEXJaC96JYJ4Ig3zNijMjwdp0crPnoV57FybjYSzUSemgaueSw4B1IvwMKy+v6Tuuc24fFtkOYFE82IQ==}
     engines: {node: '>= 22'}
@@ -1031,7 +1027,7 @@ packages:
       '@intlify/shared': ~11.6.0
       '@vue/compiler-dom': ^3.0.0
       vue: ^3.0.0
-      vue-i18n: ~11.5.0
+      vue-i18n: ~11.6.0
     peerDependenciesMeta:
       '@intlify/shared':
         optional: true
@@ -5475,8 +5471,8 @@ packages:
       jsdom:
         optional: true
 
-  vue-i18n@11.5.2:
-    resolution: {integrity: sha512-dkhKRzb8KyhJSJbpT8RIuuRqfDQZR5cX7RYr3cfrEjwIj08KhybkYFdfJTo888XZOBT4vohYQq6y9wdD4KsZjw==}
+  vue-i18n@11.6.0:
+    resolution: {integrity: sha512-iTzg0Wzy1GNCY4uW0IgmsKGx/qzsHrFbQalo2pLGZ9b8IQLftIhiOJRfEP5Q3jSsmvwfNKoB7VHlQMZnkP6ZXg==}
     engines: {node: '>= 22'}
     peerDependencies:
       vue: ^3.0.0
@@ -6096,11 +6092,6 @@ snapshots:
       '@intlify/message-compiler': 11.6.0
       '@intlify/shared': 11.6.0
 
-  '@intlify/devtools-types@11.5.2':
-    dependencies:
-      '@intlify/core-base': 11.6.0
-      '@intlify/shared': 11.6.0
-
   '@intlify/devtools-types@11.6.0':
     dependencies:
       '@intlify/core-base': 11.6.0
@@ -6113,14 +6104,14 @@ snapshots:
 
   '@intlify/shared@11.6.0': {}
 
-  '@intlify/vue-i18n-extensions@9.0.0(@intlify/shared@11.6.0)(vue-i18n@11.5.2(vue@3.5.34(typescript@6.0.3)))(vue@3.5.34(typescript@6.0.3))':
+  '@intlify/vue-i18n-extensions@9.0.0(@intlify/shared@11.6.0)(vue-i18n@11.6.0(vue@3.5.34(typescript@6.0.3)))(vue@3.5.34(typescript@6.0.3))':
     dependencies:
       '@babel/parser': 7.29.3
       '@vue/compiler-dom': 3.5.34
     optionalDependencies:
       '@intlify/shared': 11.6.0
       vue: 3.5.34(typescript@6.0.3)
-      vue-i18n: 11.5.2(vue@3.5.34(typescript@6.0.3))
+      vue-i18n: 11.6.0(vue@3.5.34(typescript@6.0.3))
 
   '@isaacs/nonrecursive-glob-match@1.1.9': {}
 
@@ -10646,10 +10637,10 @@ snapshots:
     transitivePeerDependencies:
       - msw
 
-  vue-i18n@11.5.2(vue@3.5.34(typescript@6.0.3)):
+  vue-i18n@11.6.0(vue@3.5.34(typescript@6.0.3)):
     dependencies:
       '@intlify/core-base': 11.6.0
-      '@intlify/devtools-types': 11.5.2
+      '@intlify/devtools-types': 11.6.0
       '@intlify/shared': 11.6.0
       '@vue/devtools-api': 6.6.4
       vue: 3.5.34(typescript@6.0.3)

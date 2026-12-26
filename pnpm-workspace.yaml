@@ -30,4 +30,4 @@ overrides:
   '@intlify/message-compiler': ~11.6.0
   '@intlify/core-base': ~11.6.0
   vue-i18n: ~11.5.0
-  petite-vue-i18n: ~11.5.0
+  petite-vue-i18n: ~11.6.0

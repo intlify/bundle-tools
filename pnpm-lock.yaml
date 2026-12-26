@@ -223,7 +223,7 @@ overrides:
   '@intlify/message-compiler': ~11.6.0
   '@intlify/core-base': ~11.6.0
   vue-i18n: ~11.5.0
-  petite-vue-i18n: ~11.5.0
+  petite-vue-i18n: ~11.6.0
 
 importers:
 
@@ -422,8 +422,8 @@ importers:
         specifier: ^2.0.3
         version: 2.0.3
       petite-vue-i18n:
-        specifier: ~11.5.0
-        version: 11.5.2(vue@3.5.34(typescript@6.0.3))
+        specifier: ~11.6.0
+        version: 11.6.0(vue@3.5.34(typescript@6.0.3))
       picocolors:
         specifier: ^1.0.0
         version: 1.1.1
@@ -4406,8 +4406,8 @@ packages:
   pathe@2.0.3:
     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
 
-  petite-vue-i18n@11.5.2:
-    resolution: {integrity: sha512-L4Dg7t9g4RFDVn3xPyooiu5r1MqcjOkz5rxhA74tK2AL3SmU2FWKLF/CWsGJ5dsvgnrCpPiK5kCmtKsws4Bn+Q==}
+  petite-vue-i18n@11.6.0:
+    resolution: {integrity: sha512-GeJMCAVX92+TYV4EICXsva/yyGol/gvwBOYy7CP8gXANthipvvwf9lC3h9lixVgJg/QcVLRsPxwJSeSs2kspYw==}
     engines: {node: '>= 22'}
     peerDependencies:
       vue: ^3.0.0
@@ -9568,10 +9568,10 @@ snapshots:
 
   pathe@2.0.3: {}
 
-  petite-vue-i18n@11.5.2(vue@3.5.34(typescript@6.0.3)):
+  petite-vue-i18n@11.6.0(vue@3.5.34(typescript@6.0.3)):
     dependencies:
       '@intlify/core-base': 11.6.0
-      '@intlify/devtools-types': 11.5.2
+      '@intlify/devtools-types': 11.6.0
       '@intlify/shared': 11.6.0
       '@vue/devtools-api': 6.6.4
       vue: 3.5.34(typescript@6.0.3)

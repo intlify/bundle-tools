@@ -220,7 +220,7 @@ catalogs:
 
 overrides:
   '@intlify/shared': ~11.6.0
-  '@intlify/message-compiler': ~11.5.0
+  '@intlify/message-compiler': ~11.6.0
   '@intlify/core-base': ~11.6.0
   vue-i18n: ~11.5.0
   petite-vue-i18n: ~11.5.0
@@ -373,8 +373,8 @@ importers:
   packages/bundle-utils:
     dependencies:
       '@intlify/message-compiler':
-        specifier: ~11.5.0
-        version: 11.5.2
+        specifier: ~11.6.0
+        version: 11.6.0
       '@intlify/shared':
         specifier: ~11.6.0
         version: 11.6.0
@@ -1016,8 +1016,8 @@ packages:
     resolution: {integrity: sha512-LAAiDxPEXJaC96JYJ4Ig3zNijMjwdp0crPnoV57FybjYSzUSemgaueSw4B1IvwMKy+v6Tuuc24fFtkOYFE82IQ==}
     engines: {node: '>= 22'}
 
-  '@intlify/message-compiler@11.5.2':
-    resolution: {integrity: sha512-WJqA3lrcPsBr4Jp4R/wX4WyrSkEvdlJPkRo79VR9Wvpq0y4bh2bcRRDoidHP2mPdZOc9d0fa4A6MMtxif9nIVA==}
+  '@intlify/message-compiler@11.6.0':
+    resolution: {integrity: sha512-5NEVUXqEmCDhg/uqp07V8POOon/98gXOYpMp4cP5yGsEufcBRRDVvosh+3wPj5vc2a0FnB8KYL7WxvdROW8hrg==}
     engines: {node: '>= 22'}
 
   '@intlify/shared@11.6.0':
@@ -6093,7 +6093,7 @@ snapshots:
   '@intlify/core-base@11.6.0':
     dependencies:
       '@intlify/devtools-types': 11.6.0
-      '@intlify/message-compiler': 11.5.2
+      '@intlify/message-compiler': 11.6.0
       '@intlify/shared': 11.6.0
 
   '@intlify/devtools-types@11.5.2':
@@ -6106,7 +6106,7 @@ snapshots:
       '@intlify/core-base': 11.6.0
       '@intlify/shared': 11.6.0
 
-  '@intlify/message-compiler@11.5.2':
+  '@intlify/message-compiler@11.6.0':
     dependencies:
       '@intlify/shared': 11.6.0
       source-map-js: 1.3.0

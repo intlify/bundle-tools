@@ -99,9 +99,12 @@ describe('HMR of locale messages', () => {
       modules?: string[]
       // the options of another instance of the plugin
       other?: PluginOptions
+      // the folder of another server
+      root?: string
     } = {}
   ) {
-    const root = fs.realpathSync(fs.mkdtempSync(join(os.tmpdir(), 'unplugin-vue-i18n-hmr-')))
+    const root =
+      config.root ?? fs.realpathSync(fs.mkdtempSync(join(os.tmpdir(), 'unplugin-vue-i18n-hmr-')))
     cleanups.push(() => fs.rmSync(root, { recursive: true, force: true }))
     for (const [name, content] of Object.entries(LOCALES)) {
       write(join(root, 'src/locales', name), content)
@@ -201,6 +204,7 @@ describe('HMR of locale messages', () => {
     }
 
     return {
+      root,
       client: await loadAll(client),
       loadClient: (url: string) => load(client, url),
       loadSsr: () => loadAll(ssr),
@@ -396,6 +400,20 @@ describe('HMR of locale messages', () => {
     edit('../other.ts', "import './other/fr'\n")
     for (const url of ['/src/other.ts', '/src/other/fr.ts']) await loadClient(url)
     expect(await hmrFor('en.json5')).toContain(expected)
+  })
+
+  test('the locale files of another dev server do not matter', async () => {
+    const { root } = await start({ hmr: undefined }, { modules: FILES })
+    const modules = ['shared.json5', 'shared.json5?intlify-messages']
+    const { loadClient, hmrFor } = await start(
+      { include: ['**/locales/shared.json5'] },
+      { root, modules }
+    )
+    // this file imports `shared.json5`, and is a locale file only on the first server
+    for (const url of ['/src/scripts.ts', '/src/locales/import.ts']) await loadClient(url)
+    expect((await hmrFor('shared.json5')).sort()).toEqual(
+      modules.map(name => `update /src/locales/${name}`)
+    )
   })
 
   // vue-i18n has the hook only in development

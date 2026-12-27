@@ -44,9 +44,16 @@ const RE_BUNDLED_FORMAT = /\.(?:json5?|ya?ml)$/
 const RE_SFC_I18N_CUSTOM_BLOCK = /\?vue&type=i18n/
 const RE_SFC_I18N_WEBPACK_CUSTOM_BLOCK = /blockType=i18n/
 
-// the ids of the locale files and `<i18n>` blocks that a page of the Vite dev server has loaded. All instances of the
-// plugin share them, also those without `hmr`, as their locale files can import each other
-const locales = new Set<string>()
+// the ids of the locale files and `<i18n>` blocks that the page has loaded, by the environment of the Vite dev server.
+// All instances of the plugin in a server share them, also those without `hmr`, as their locale files can import each
+// other
+const loadedLocales = new WeakMap<object, Set<string>>()
+
+function getLoadedLocales({ environment }: ViteHookContext): Set<string> {
+  const locales = loadedLocales.get(environment!) ?? new Set()
+  loadedLocales.set(environment!, locales)
+  return locales
+}
 
 const debug = createDebug(resolveNamespace('resource'))
 
@@ -273,8 +280,9 @@ export function resourcePlugin(
             // after vite adds the modules whose `import.meta.glob` matches an added or removed file
             order: 'post',
             handler({ type, file, modules }) {
-              const added = isClient(this as ViteHookContext)
-                ? (findLocales(modules, locales) as typeof modules)
+              const context = this as ViteHookContext
+              const added = isClient(context)
+                ? (findLocales(modules, getLoadedLocales(context)) as typeof modules)
                 : []
               // if a file of the bundle is added or deleted, load the bundle again, which reloads the page
               if (
@@ -515,7 +523,7 @@ export function resourcePlugin(
           debug('generated code', generatedCode)
           debug('sourcemap', map, sourceMap)
 
-          if (client) locales.add(id)
+          if (client) getLoadedLocales(context).add(id)
 
           let hmrCode = ''
           if (isHmr) {
@@ -605,7 +613,7 @@ export function resourcePlugin(
 
             if (code === generatedCode) return
 
-            if (client) locales.add(id)
+            if (client) getLoadedLocales(context).add(id)
 
             const hmrCode =
               isHmr && bundledDev ? await genImportsHmrCode(context, id, langInfo, ast) : ''

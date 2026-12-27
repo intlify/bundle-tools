@@ -62,8 +62,9 @@ ${imports}
 ${messages}
 </i18n>
 `
+const FILES = Object.keys(LOCALES)
 // the modules of a page that imports the bundle, which imports the JSON and YAML files as its own modules, and all files
-const MODULES = Object.keys(LOCALES).flatMap(name =>
+const MODULES = FILES.flatMap(name =>
   /\.[jt]s$/.test(name) ? [name] : [name, `${name}?intlify-messages`]
 )
 const BUNDLE = '\0@intlify/unplugin-vue-i18n/messages'
@@ -91,7 +92,14 @@ describe('HMR of locale messages', () => {
   // a dev server with a page that imports the bundle, and has loaded `modules`
   async function start(
     options: PluginOptions = {},
-    config: { base?: string; server?: object; experimental?: object; modules?: string[] } = {}
+    config: {
+      base?: string
+      server?: object
+      experimental?: object
+      modules?: string[]
+      // the options of another instance of the plugin
+      other?: PluginOptions
+    } = {}
   ) {
     const root = fs.realpathSync(fs.mkdtempSync(join(os.tmpdir(), 'unplugin-vue-i18n-hmr-')))
     cleanups.push(() => fs.rmSync(root, { recursive: true, force: true }))
@@ -147,7 +155,8 @@ describe('HMR of locale messages', () => {
           allowDynamic: true,
           hmr: true,
           ...options
-        })
+        }),
+        ...(config.other ? [vueI18n(config.other)] : [])
       ]
     })
     cleanups.unshift(() => server.close())
@@ -217,7 +226,7 @@ describe('HMR of locale messages', () => {
       'bundle',
       ...MODULES.filter(name => !others.includes(name))
     ])
-    for (const name of Object.keys(LOCALES)) {
+    for (const name of FILES) {
       if ([...others, ...imported].includes(name)) continue
       const modules = MODULES.filter(module => module.startsWith(`${name}?`) || module === name)
       expect((await hmrFor(name)).sort()).toEqual(
@@ -357,7 +366,7 @@ describe('HMR of locale messages', () => {
   })
 
   test('the page is reloaded without the option', async () => {
-    const { client, hmrFor } = await start({ hmr: undefined })
+    const { client, hmrFor } = await start({ hmr: undefined }, { modules: FILES })
     expect(hotModules(client)).toEqual([])
     // the bundle inlines the locale files
     expect(client.bundle).toContain('hello')
@@ -365,17 +374,37 @@ describe('HMR of locale messages', () => {
     expect(await hmrFor('en.yaml')).toEqual(['full-reload'])
   })
 
+  test('the query of the files of the bundle does nothing without the option', async () => {
+    const { loadClient, edit } = await start({ hmr: undefined }, { modules: FILES })
+    // a file that is not in `include`
+    edit('../other.json', '{ "text": "text" }')
+    const load = (query: string) => loadClient(`/src/other.json?${query}`)
+    expect(await load('intlify-messages')).toBe(await load('other'))
+  })
+
+  test('two instances of the plugin compile their own files, and update the ones that import each other', async () => {
+    const { renderSsr, loadClient, edit, hmrFor } = await start(
+      {},
+      { other: { include: ['**/src/other/**'], hmr: true } }
+    )
+    expect(await renderSsr()).toContain('"static":"hello"')
+    edit('../other/fr.ts', "import en from '../locales/en.json5'\nexport default { ...en }")
+    edit('../other.ts', "import './other/fr'\n")
+    for (const url of ['/src/other.ts', '/src/other/fr.ts']) await loadClient(url)
+    expect(await hmrFor('en.json5')).toContain('update /src/other/fr.ts')
+  })
+
   // vue-i18n has the hook only in development
   test('the page is reloaded on a dev server with `NODE_ENV=production`', async () => {
     vi.stubEnv('NODE_ENV', 'production')
     cleanups.push(() => vi.unstubAllEnvs())
-    const { client, hmrFor } = await start()
+    const { client, hmrFor } = await start({}, { modules: FILES })
     expect(hotModules(client)).toEqual([])
     expect(await hmrFor('en.json')).toEqual(['full-reload'])
   })
 
   test('no HMR code with `server.hmr: false`, which Vitest sets', async () => {
-    const { client } = await start({}, { server: { hmr: false } })
+    const { client } = await start({}, { server: { hmr: false }, modules: FILES })
     expect(hotModules(client)).toEqual([])
   })
 

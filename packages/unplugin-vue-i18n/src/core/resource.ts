@@ -44,6 +44,10 @@ const RE_BUNDLED_FORMAT = /\.(?:json5?|ya?ml)$/
 const RE_SFC_I18N_CUSTOM_BLOCK = /\?vue&type=i18n/
 const RE_SFC_I18N_WEBPACK_CUSTOM_BLOCK = /blockType=i18n/
 
+// the ids of the locale files and `<i18n>` blocks that a page of the Vite dev server has loaded. All instances of the
+// plugin share them, as their locale files can import each other
+const locales = new Set<string>()
+
 const debug = createDebug(resolveNamespace('resource'))
 
 export function resourcePlugin(
@@ -116,8 +120,9 @@ export function resourcePlugin(
   let sourceMap = false
   let hmrEnabled = false
   let bundledDev = false
-  // the ids of the locale files and `<i18n>` blocks that a page of the Vite dev server has loaded
-  const locales = new Set<string>()
+  // whether the `messages` bundle that imports its files is from this instance of the plugin. If an app uses the plugin
+  // twice, the other instance must not compile these files again
+  let ownsBundle = false
   let hasViteJsonPlugin = false
   let warnedScriptResources = false
   const vueI18nAliasName = module
@@ -422,6 +427,7 @@ export function resourcePlugin(
               .filter(path => RE_BUNDLED_FORMAT.test(path))
               .map((path): [string, string] => [parsePath(path).name, path])
             const client = isClient(this as ViteHookContext)
+            ownsBundle = true
             return result(`${MERGE_DEEP_CODE}\n\n${genBundleCode(bundled, client)}`)
           }
           // Watch the resources this bundle reads. It inlines them, so they are not modules: Vite
@@ -462,7 +468,7 @@ export function resourcePlugin(
     transform: {
       async handler(code: string, id: string) {
         const filter = await getFilter()
-        const isBundled = isBundledResource(id)
+        const isBundled = ownsBundle && isBundledResource(id)
         if (!filter(id) && !isBundled) {
           return
         }

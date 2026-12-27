@@ -734,6 +734,28 @@ If do you will use this option, you need to enable `jitCompilation` option.
   > [!WARNING]
   > About for manually signature, see the details [vue-i18n-extensions API docs](https://github.com/intlify/vue-i18n-extensions/blob/next/docs/%40intlify/vue-i18n-extensions-api.md#translationsignatures) and [usecase from vue-i18n-extensions PR](https://github.com/intlify/vue-i18n-extensions/pull/217/files#diff-3fb9543f91e011d4b0dc9beff44082fe1a99c9eab70c1afab23c3c34352b7c38R121-R200)
 
+### `hmr`
+
+- **Type:** `boolean`
+- **Default:** `false`
+
+  Whether to update the locale messages on the page without a reload when a locale file in `include` changes on the Vite dev server, so the state of your app is kept. Other locale files and `<i18n>` blocks that import the file are updated, too. Only the components with such a block lose their state. On the dev server, the `messages` bundle then imports each locale file instead of inlining it.
+
+  This needs vue-i18n 11.6.0 or later. The page is still reloaded with an older version, and if:
+  - the messages are not used as is, but merged or copied, such as `{ ...messages.en, extra: '...' }`, or a locale that `mergeLocaleMessage()` or an `<i18n>` block merges messages into
+  - a locale file imports the file that calls `createI18n()`, also if it does so through other files
+  - a `js` or `ts` locale file exports a function (see `allowDynamic`), or has other exports than the default one
+  - a locale file is added or deleted
+
+  Some text stays old until you reload the page:
+  - text that is kept in a variable, such as `const title = t('title')` in `setup()`. It is not updated when the locale changes either
+  - what your app makes itself from messages that vue-i18n also uses as is, such as a list of their keys or a copy
+
+  Do not enable this if your app or a library accepts the updates of locale files itself, such as with `import.meta.hot.accept('./locales/en.json', ...)`, as Vite does not call it then.
+
+  > [!NOTE]
+  > This works on Vite only. With `experimental.bundledDev` of Vite, the page is also reloaded if another locale file or an `<i18n>` block imports the file. If they get its messages with `import()`, `import.meta.glob` or through another module, their text stays old until you reload the page.
+
 ### `transformI18nBlock`
 
 - **Type**: `function`

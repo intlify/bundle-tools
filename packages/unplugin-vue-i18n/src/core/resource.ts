@@ -13,6 +13,18 @@ import { glob } from 'tinyglobby'
 import { parse } from 'vue/compiler-sfc'
 import { checkVuePlugin, error, getVitePlugin, raiseError, resolveNamespace, warn } from '../utils'
 import { getVueCompiler, parseVueRequest } from '../vue'
+import {
+  findLocales,
+  genBundleCode,
+  genImportsHmrCode,
+  genResourceHmrCode,
+  hasOtherExports,
+  HMR_CLIENT_CODE,
+  INTLIFY_HMR_IMPORT_ID,
+  isBundledResource,
+  isClient,
+  RESOLVED_HMR_ID
+} from './hmr'
 
 import type { CodeGenOptions, CodeGenResult, DevEnv } from '@intlify/bundle-utils'
 import type { RawSourceMap } from 'source-map-js'
@@ -20,14 +32,28 @@ import type { RollupPlugin, UnpluginContextMeta, UnpluginOptions } from 'unplugi
 import type { ResolvedOptions } from '../core/options'
 import type { PluginOptions } from '../types'
 import type { VueQuery } from '../vue'
+import type { ViteHookContext } from './hmr'
 
 const INTLIFY_BUNDLE_IMPORT_ID = '@intlify/unplugin-vue-i18n/messages'
 // Vite's `server.fs.strict: 'extended'` refuses ids that contain `:`, unless they start with `\0`.
 // Windows cannot open files with a NUL in their path (#595), but `load` always handles this id
 const VIRTUAL_PREFIX = '\0'
 const RE_RESOURCE_FORMAT = /\.(json5?|ya?ml|[c|m]?[j|t]s)$/
+// the `messages` bundle leaves out the JS / TS files
+const RE_BUNDLED_FORMAT = /\.(?:json5?|ya?ml)$/
 const RE_SFC_I18N_CUSTOM_BLOCK = /\?vue&type=i18n/
 const RE_SFC_I18N_WEBPACK_CUSTOM_BLOCK = /blockType=i18n/
+
+// the ids of the locale files and `<i18n>` blocks that the page has loaded, by the environment of the Vite dev server.
+// All instances of the plugin in a server share them, also those without `hmr`, as their locale files can import each
+// other
+const loadedLocales = new WeakMap<object, Set<string>>()
+
+function getLoadedLocales({ environment }: ViteHookContext): Set<string> {
+  const locales = loadedLocales.get(environment!) ?? new Set()
+  loadedLocales.set(environment!, locales)
+  return locales
+}
 
 const debug = createDebug(resolveNamespace('resource'))
 
@@ -48,6 +74,7 @@ export function resourcePlugin(
     strictMessage,
     allowDynamic,
     escapeHtml,
+    hmr,
     transformI18nBlock
   }: ResolvedOptions,
   meta: UnpluginContextMeta,
@@ -98,6 +125,11 @@ export function resourcePlugin(
 
   let isProduction = false
   let sourceMap = false
+  let hmrEnabled = false
+  let bundledDev = false
+  // whether the `messages` bundle that imports its files is from this instance of the plugin. If an app uses the plugin
+  // twice, the other instance must not compile these files again
+  let ownsBundle = false
   let hasViteJsonPlugin = false
   let warnedScriptResources = false
   const vueI18nAliasName = module
@@ -181,7 +213,13 @@ export function resourcePlugin(
 
         isProduction = config.isProduction
         sourceMap = config.command === 'build' ? !!config.build.sourcemap : false
-        debug(`configResolved: isProduction = ${isProduction}, sourceMap = ${sourceMap}`)
+        // the hook of vue-i18n is only in development. Vitest sets `server.hmr: false`
+        hmrEnabled =
+          hmr && config.command === 'serve' && !isProduction && config.server.hmr !== false
+        bundledDev = !!(config.experimental as { bundledDev?: boolean }).bundledDev
+        debug(
+          `configResolved: isProduction = ${isProduction}, sourceMap = ${sourceMap}, hmr = ${hmrEnabled}`
+        )
 
         /**
          * NOTE(kazupon):
@@ -234,6 +272,34 @@ export function resourcePlugin(
           }
         }
       },
+
+      // vite uses this instead of `handleHotUpdate`, but the bundled dev server does not call it. With `hmr`,
+      // the `messages` bundle imports its files, so vite knows what to do when one of them changes
+      hotUpdate: hmr
+        ? {
+            // after vite adds the modules whose `import.meta.glob` matches an added or removed file
+            order: 'post',
+            handler({ type, file, modules }) {
+              const context = this as ViteHookContext
+              const added = isClient(context)
+                ? (findLocales(modules, getLoadedLocales(context)) as typeof modules)
+                : []
+              // if a file of the bundle is added or deleted, load the bundle again, which reloads the page
+              if (
+                type !== 'update' &&
+                RE_BUNDLED_FORMAT.test(file) &&
+                include &&
+                createFilter(include, exclude)(file)
+              ) {
+                const bundle = this.environment.moduleGraph.getModuleById(
+                  asVirtualId(INTLIFY_BUNDLE_IMPORT_ID, meta.framework)
+                )
+                if (bundle) added.push(bundle)
+              }
+              if (added.length > 0) return [...new Set([...modules, ...added])]
+            }
+          }
+        : undefined,
 
       handleHotUpdate({ file, modules, server }) {
         // JSON resources are normal modules now (no virtual ids), so vite handles their HMR.
@@ -308,18 +374,24 @@ export function resourcePlugin(
         if (id === INTLIFY_BUNDLE_IMPORT_ID) {
           return asVirtualId(id, meta.framework)
         }
+        if (id === INTLIFY_HMR_IMPORT_ID) {
+          return RESOLVED_HMR_ID
+        }
         // JSON / JSON5 resources keep their real ids on vite 8 now; `transform` compiles them and
         // returns `moduleType: 'js'` so `builtin:vite-json` does not re-read them (see `result()`).
       }
     },
 
     loadInclude(id: string) {
-      return INTLIFY_BUNDLE_IMPORT_ID === getVirtualId(id, meta.framework)
+      return id === RESOLVED_HMR_ID || INTLIFY_BUNDLE_IMPORT_ID === getVirtualId(id, meta.framework)
     },
 
     load: {
       async handler(id: string) {
         debug('load', id)
+        if (id === RESOLVED_HMR_ID) {
+          return result(HMR_CLIENT_CODE)
+        }
         if (INTLIFY_BUNDLE_IMPORT_ID === getVirtualId(id, meta.framework) && include) {
           let resourcePaths = [] as string[]
           for (const inc of include) {
@@ -355,6 +427,16 @@ export function resourcePlugin(
                 `JS / TS files under \`include\` are not bundled into \`${INTLIFY_BUNDLE_IMPORT_ID}\` (v11 bundles JSON / YAML only): ${listed.join(', ')}${more}. Import them directly, or collect them with \`import.meta.glob\`.`
               )
             }
+          }
+          if (hmrEnabled) {
+            // vite watches the modules that this bundle imports. Do not add their files here, as vite
+            // would take them as other imports of the bundle, and reload the page
+            const bundled = resourcePaths
+              .filter(path => RE_BUNDLED_FORMAT.test(path))
+              .map((path): [string, string] => [parsePath(path).name, path])
+            const client = isClient(this as ViteHookContext)
+            ownsBundle = true
+            return result(`${MERGE_DEEP_CODE}\n\n${genBundleCode(bundled, client)}`)
           }
           // Watch the resources this bundle reads. It inlines them, so they are not modules: Vite
           // watches them only under its root, and webpack not at all, so without this an edit to
@@ -394,12 +476,17 @@ export function resourcePlugin(
     transform: {
       async handler(code: string, id: string) {
         const filter = await getFilter()
-        if (!filter(id)) {
+        const isBundled = ownsBundle && isBundledResource(id)
+        if (!filter(id) && !isBundled) {
           return
         }
 
         const { filename, query } = parseVueRequest(id)
         debug('transform', id, JSON.stringify(query), filename)
+
+        const context = this as ViteHookContext
+        const client = isClient(context)
+        const isHmr = hmrEnabled && client
 
         let langInfo = defaultSFCLang
         let inSourceMap: RawSourceMap | undefined
@@ -407,7 +494,7 @@ export function resourcePlugin(
         // Compile a resource only when the id itself ends in a resource extension. A `?raw` / `?url`
         // (or other query) import keeps its real suffix off the end, so it is left to vite — otherwise
         // the generator would try to parse the raw text / url as YAML/JSON (#505).
-        if (!query.vue && RE_RESOURCE_FORMAT.test(id)) {
+        if (isBundled || (!query.vue && RE_RESOURCE_FORMAT.test(id))) {
           langInfo = parsePath(filename).ext as Required<PluginOptions>['defaultSFCLang']
 
           const generate = getGenerator(langInfo)
@@ -432,13 +519,27 @@ export function resourcePlugin(
           ) as CodeGenOptions
           debug('parseOptions', parseOptions)
 
-          const { code: generatedCode, map } = await generate(code, parseOptions)
+          const { ast, code: generatedCode, map } = await generate(code, parseOptions)
           debug('generated code', generatedCode)
           debug('sourcemap', map, sourceMap)
 
-          if (code === generatedCode) return
+          if (client) getLoadedLocales(context).add(id)
 
-          return result(generatedCode)
+          let hmrCode = ''
+          if (isHmr) {
+            // the code of a JS / TS resource that exports a function (`allowDynamic`) ends in another way
+            if (
+              /\bexport default resource\s*$/.test(generatedCode) &&
+              !(/\.?[cm]?[jt]s$/.test(langInfo) && hasOtherExports(ast))
+            ) {
+              hmrCode += genResourceHmrCode(context, id)
+            }
+            if (bundledDev) hmrCode += await genImportsHmrCode(context, id, langInfo, ast)
+          }
+
+          if (code === generatedCode && !hmrCode) return
+
+          return result(generatedCode + hmrCode)
         } else {
           // for Vue SFC
           if (isCustomBlock(query)) {
@@ -500,7 +601,11 @@ export function resourcePlugin(
               }
             }
 
-            const { code: generatedCode, map } = /\.?[cm]?[jt]s$/.test(langInfo)
+            const {
+              ast,
+              code: generatedCode,
+              map
+            } = /\.?[cm]?[jt]s$/.test(langInfo)
               ? await generateJsTsBlock(generate, source, parseOptions)
               : await generate(source, parseOptions)
             debug('generated code', generatedCode)
@@ -508,7 +613,11 @@ export function resourcePlugin(
 
             if (code === generatedCode) return
 
-            return result(generatedCode)
+            if (client) getLoadedLocales(context).add(id)
+
+            const hmrCode =
+              isHmr && bundledDev ? await genImportsHmrCode(context, id, langInfo, ast) : ''
+            return result(generatedCode + hmrCode)
           }
         }
       }
@@ -588,6 +697,34 @@ function normalizeConfigResolveAlias(
   }
 }
 
+const MERGE_DEEP_CODE = `const isObject = (item) => item && typeof item === 'object' && !Array.isArray(item);
+
+// a message is an object, too, as it is compiled
+const isMessage = (item) => (item.t === 0 || item.type === 0) && ('b' in item || 'body' in item);
+
+const mergeDeep = (target, ...sources) => {
+  for (const source of sources) {
+    if (isObject(target) && isObject(source)) {
+      for (const key in source) {
+        if (isObject(source[key])) {
+          if (!isObject(target[key])) {
+            target[key] = {};
+          } else if (isMessage(target[key]) && isMessage(source[key])) {
+            // the text of the later file is used. Nested messages of the key are kept
+            delete target[key].b;
+            delete target[key].body;
+          }
+          mergeDeep(target[key], source[key]);
+        } else {
+          target[key] = source[key];
+        }
+      }
+    }
+  }
+
+  return target;
+}`
+
 async function generateBundleResources(
   resources: string[],
   isProduction: boolean,
@@ -638,33 +775,7 @@ async function generateBundleResources(
     }
   }
 
-  return `const isObject = (item) => item && typeof item === 'object' && !Array.isArray(item);
-
-// a message is an object, too, as it is compiled
-const isMessage = (item) => (item.t === 0 || item.type === 0) && ('b' in item || 'body' in item);
-
-const mergeDeep = (target, ...sources) => {
-  for (const source of sources) {
-    if (isObject(target) && isObject(source)) {
-      for (const key in source) {
-        if (isObject(source[key])) {
-          if (!isObject(target[key])) {
-            target[key] = {};
-          } else if (isMessage(target[key]) && isMessage(source[key])) {
-            // the text of the later file is used. Nested messages of the key are kept
-            delete target[key].b;
-            delete target[key].body;
-          }
-          mergeDeep(target[key], source[key]);
-        } else {
-          target[key] = source[key];
-        }
-      }
-    }
-  }
-
-  return target;
-}
+  return `${MERGE_DEEP_CODE}
 
 export default mergeDeep({},
   ${codes.map(code => `{${code}}`).join(',\n')}

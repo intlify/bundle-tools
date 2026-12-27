@@ -7,7 +7,7 @@ import {
   resourcePlugin,
   treeShakingPlugin
 } from './core'
-import { raiseError, resolveNamespace } from './utils'
+import { raiseError, resolveNamespace, warn } from './utils'
 
 import type { UnpluginFactory, UnpluginInstance } from 'unplugin'
 import type { PluginOptions } from './types'
@@ -21,6 +21,10 @@ export const unpluginFactory: UnpluginFactory<PluginOptions | undefined> = (opti
   // check bundler type
   if (!['vite', 'webpack'].includes(meta.framework)) {
     raiseError(`This plugin is supported 'vite' and 'webpack' only`)
+  }
+
+  if (options.hmr && meta.framework !== 'vite') {
+    warn('`hmr` option works on Vite only')
   }
 
   debug('plugin options (resolving):', options)

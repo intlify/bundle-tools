@@ -3,6 +3,8 @@ on:
   push:
     branches-ignore:
       - gh-pages
+      # tested as pull requests
+      - 'renovate/**'
   pull_request:
     branches-ignore:
       - gh-pages
@@ -49,6 +51,9 @@ jobs:
 
       - name: Build code
         run: pnpm build
+
+      - name: Build examples
+        run: pnpm run --stream --sequential "/^build:example:/"
 
       - name: Cache dist
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -145,3 +150,20 @@ jobs:
         env:
           TEST_FRAMEWORK: ${{ matrix.framework }}
           TEST_VITE_TYPE: ${{ matrix.vite_type }}
+
+  result:
+    # The branches require only this check, because the names of the others change with the matrix
+    name: CI result
+    if: ${{ always() }}
+    needs:
+      - build
+      - lint
+      - test
+    runs-on: ubuntu-latest
+    permissions: {}
+
+    steps:
+      - name: Check that all jobs succeeded
+        run: jq --exit-status 'all(.[]; .result == "success")' <<< "$NEEDS"
+        env:
+          NEEDS: ${{ toJSON(needs) }}

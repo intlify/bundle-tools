@@ -1,4 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { getText } from './helper'
 import { startServer } from './setup-server'
@@ -64,6 +65,8 @@ describe('vite', () => {
       await writeFile(path, source.replace(from, to))
       await expect.poll(text, { timeout: 5000 }).toBe(after)
     } finally {
+      // Vite ignores a second change of the same file within 50 ms
+      await sleep(100)
       await writeFile(path, source)
     }
     await expect.poll(text, { timeout: 5000 }).toBe(before)

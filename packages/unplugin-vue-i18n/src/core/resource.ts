@@ -45,7 +45,7 @@ const RE_SFC_I18N_CUSTOM_BLOCK = /\?vue&type=i18n/
 const RE_SFC_I18N_WEBPACK_CUSTOM_BLOCK = /blockType=i18n/
 
 // the ids of the locale files and `<i18n>` blocks that a page of the Vite dev server has loaded. All instances of the
-// plugin share them, as their locale files can import each other
+// plugin share them, also those without `hmr`, as their locale files can import each other
 const locales = new Set<string>()
 
 const debug = createDebug(resolveNamespace('resource'))
@@ -477,7 +477,8 @@ export function resourcePlugin(
         debug('transform', id, JSON.stringify(query), filename)
 
         const context = this as ViteHookContext
-        const isHmr = hmrEnabled && isClient(context)
+        const client = isClient(context)
+        const isHmr = hmrEnabled && client
 
         let langInfo = defaultSFCLang
         let inSourceMap: RawSourceMap | undefined
@@ -514,9 +515,10 @@ export function resourcePlugin(
           debug('generated code', generatedCode)
           debug('sourcemap', map, sourceMap)
 
+          if (client) locales.add(id)
+
           let hmrCode = ''
           if (isHmr) {
-            locales.add(id)
             // the code of a JS / TS resource that exports a function (`allowDynamic`) ends in another way
             if (
               /\bexport default resource\s*$/.test(generatedCode) &&
@@ -603,11 +605,10 @@ export function resourcePlugin(
 
             if (code === generatedCode) return
 
-            let hmrCode = ''
-            if (isHmr) {
-              locales.add(id)
-              if (bundledDev) hmrCode = await genImportsHmrCode(context, id, langInfo, ast)
-            }
+            if (client) locales.add(id)
+
+            const hmrCode =
+              isHmr && bundledDev ? await genImportsHmrCode(context, id, langInfo, ast) : ''
             return result(generatedCode + hmrCode)
           }
         }

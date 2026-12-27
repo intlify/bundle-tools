@@ -382,16 +382,20 @@ describe('HMR of locale messages', () => {
     expect(await load('intlify-messages')).toBe(await load('other'))
   })
 
-  test('two instances of the plugin compile their own files, and update the ones that import each other', async () => {
+  test.each([
+    [true, 'update /src/other/fr.ts'],
+    [undefined, 'full-reload']
+  ])('a file of another instance of the plugin, with `hmr: %s`', async (hmr, expected) => {
     const { renderSsr, loadClient, edit, hmrFor } = await start(
       {},
-      { other: { include: ['**/src/other/**'], hmr: true } }
+      { other: { include: ['**/src/other/**'], hmr } }
     )
+    // only the instance of the bundle compiles the files of the bundle
     expect(await renderSsr()).toContain('"static":"hello"')
     edit('../other/fr.ts', "import en from '../locales/en.json5'\nexport default { ...en }")
     edit('../other.ts', "import './other/fr'\n")
     for (const url of ['/src/other.ts', '/src/other/fr.ts']) await loadClient(url)
-    expect(await hmrFor('en.json5')).toContain('update /src/other/fr.ts')
+    expect(await hmrFor('en.json5')).toContain(expected)
   })
 
   // vue-i18n has the hook only in development

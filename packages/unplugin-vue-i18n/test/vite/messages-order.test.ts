@@ -17,7 +17,8 @@ test('files in several folders are always merged in the same order', async () =>
     ]
     for (const file of files.toReversed()) {
       fs.mkdirSync(join(root, dirname(file)), { recursive: true })
-      fs.writeFileSync(join(root, file), JSON.stringify({ [file]: 'text' }))
+      const messages = { [file]: 'text', title: `title of ${file}` }
+      fs.writeFileSync(join(root, file), JSON.stringify(messages))
     }
 
     const { exports: messages } = await bundleAndRun(
@@ -25,7 +26,10 @@ test('files in several folders are always merged in the same order', async () =>
       bundleVite,
       { input: './fixtures/bundle-messages.ts', include: [join(root, '**')] }
     )
-    expect(Object.keys(messages.en)).toEqual(files)
+    const { title, ...others } = messages.en
+    expect(Object.keys(others)).toEqual(files)
+    // the message of the last file is used
+    expect(JSON.stringify(title)).toContain(`title of ${files.at(-1)}`)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

@@ -3,7 +3,7 @@
  */
 
 import { isString } from '@intlify/shared'
-import { getStaticYAMLValue, parseYAML, traverseNodes } from 'yaml-eslint-parser'
+import { getStaticYAMLValue, parseYAML } from 'yaml-eslint-parser'
 import {
   createCodeGenerator,
   createResourceError,
@@ -169,8 +169,8 @@ function _generate(
 
   const componentNamespace = '_Component'
 
-  traverseNodes(node, {
-    enterNode(node: YAMLNode, parent: YAMLNode) {
+  const visitor = {
+    enterNode(node: YAMLNode, parent: YAMLNode | null) {
       if (parent?.type === 'YAMLSequence') {
         const lastIndex = itemsCountStack.length - 1
         const currentCount = parent.entries.length - itemsCountStack[lastIndex]
@@ -210,19 +210,20 @@ function _generate(
           generator.indent()
           itemsCountStack.push(node.entries.length)
           break
-        case 'YAMLPair':
+        case 'YAMLPair': {
           if (node.key?.type !== 'YAMLScalar') break
-          if (node.value?.type === 'YAMLScalar') {
+          const valueNode = node.value?.type === 'YAMLScalar' ? node.value : null
+          if (valueNode || node.value === null) {
             const name = node.key.value
-            const value = node.value.value
+            const value = valueNode ? valueNode.value : null
             const strName = JSON.stringify(name)
             const strValue = stringifyValue(value)
             name && pathStack.push(name.toString())
             generator.push(`${strName}: `)
             if (isString(value)) {
-              generator.push(codegenFn(value), node.value, value)
+              generator.push(codegenFn(value), valueNode ?? undefined, value)
             } else if (forceStringify) {
-              generator.push(codegenFn(strValue), node.value, strValue)
+              generator.push(codegenFn(strValue), valueNode ?? undefined, strValue)
             } else {
               generator.push(strValue)
             }
@@ -232,8 +233,9 @@ function _generate(
             generator.push(`${JSON.stringify(name)}: `)
           }
           break
+        }
         case 'YAMLScalar':
-          if (parent.type === 'YAMLSequence') {
+          if (parent?.type === 'YAMLSequence') {
             const value = node.value
             const strValue = stringifyValue(value)
             if (isString(value)) {
@@ -249,7 +251,7 @@ function _generate(
           break
       }
     },
-    leaveNode(node: YAMLNode, parent: YAMLNode) {
+    leaveNode(node: YAMLNode, parent: YAMLNode | null) {
       switch (node.type) {
         case 'Program':
           if (type === 'sfc') {
@@ -293,7 +295,60 @@ function _generate(
         }
       }
     }
-  })
+  }
+
+  const nullScalar = {
+    type: 'YAMLScalar',
+    style: 'plain',
+    strValue: 'null',
+    value: null,
+    raw: 'null'
+  } as unknown as YAMLNode
+
+  function visit(current: YAMLNode | null, parent: YAMLNode | null) {
+    if (current === null) return
+
+    visitor.enterNode(current, parent)
+
+    switch (current.type) {
+      case 'Program':
+        for (const document of current.body) visit(document, current)
+        break
+      case 'YAMLDocument':
+        for (const directive of current.directives) visit(directive, current)
+        visit(current.content, current)
+        break
+      case 'YAMLMapping':
+        for (const pair of current.pairs) visit(pair, current)
+        break
+      case 'YAMLPair':
+        visit(current.key, current)
+        visit(current.value, current)
+        break
+      case 'YAMLSequence':
+        for (const entry of current.entries) {
+          if (entry === null) {
+            // `traverseNodes` skips empty sequence entries, but they are `null` values.
+            visitor.enterNode(nullScalar, current)
+            visitor.leaveNode(nullScalar, current)
+          } else {
+            visit(entry, current)
+          }
+        }
+        break
+      case 'YAMLWithMeta':
+        visit(current.anchor, current)
+        visit(current.tag, current)
+        visit(current.value, current)
+        break
+      default:
+        break
+    }
+
+    visitor.leaveNode(current, parent)
+  }
+
+  visit(node, null)
 
   return codeMaps
 }

@@ -397,15 +397,13 @@ export function resourcePlugin(
           for (const inc of include) {
             // tinyglobby 0.2.16 takes its default `cwd` on import, so pass the current one. Leave
             // out what `exclude` matches, as the transform filter does
-            resourcePaths = [
-              ...resourcePaths,
-              ...(await glob(inc, {
-                cwd: process.cwd(),
-                expandDirectories: false,
-                absolute: true,
-                ignore: exclude
-              }))
-            ]
+            const paths = await glob(inc, {
+              cwd: process.cwd(),
+              expandDirectories: false,
+              absolute: true,
+              ignore: exclude
+            })
+            resourcePaths = [...resourcePaths, ...paths.sort(compareResourcePaths)]
           }
           resourcePaths = resourcePaths.filter((el, pos) => resourcePaths.indexOf(el) === pos)
           // Say why the bundle is empty, for example because of a typo in `include`
@@ -724,6 +722,21 @@ const mergeDeep = (target, ...sources) => {
 
   return target;
 }`
+
+/**
+ * Compare the paths of two resources, so that the bundle always merges them in the same order. `glob()` returns them in
+ * the order in which it has read their folders, which changes from build to build (#834). The ones in upper folders come
+ * first, so that those in subfolders override them, and on the same level the names decide
+ */
+function compareResourcePaths(a: string, b: string): number {
+  const namesA = a.split('/')
+  const namesB = b.split('/')
+  const i = namesA.findIndex((name, index) => name !== namesB[index])
+  if (i === -1 || namesA.length !== namesB.length) {
+    return namesA.length - namesB.length
+  }
+  return namesA[i] < namesB[i] ? -1 : 1
+}
 
 async function generateBundleResources(
   resources: string[],

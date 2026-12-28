@@ -189,11 +189,12 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
   function findResources({ inModules }: { inModules: boolean }): Map<string, string> {
     const resources = new Map<string, string>()
     for (const pattern of opts.include || []) {
-      for (const path of globSync(pattern, {
+      const paths = globSync(pattern, {
         ignore: inModules ? opts.exclude : excludeModules(pattern),
         expandDirectories: false,
         absolute: true
-      })) {
+      })
+      for (const path of paths.sort(compareResourcePaths)) {
         if (!canHaveMessages(path)) continue
         // Editors create a file empty, so wait for its messages, unless it is there from the start
         if (lastResources && !resourcePaths.has(path) && isEmpty(path)) continue
@@ -919,6 +920,21 @@ function asVirtualId(id: string, framework: UnpluginContextMeta['framework'] = '
  */
 function canHaveMessages(path: string): boolean {
   return supportedFileExtensionsRE.test(path) && !/\.d\.[cm]?ts$/.test(path)
+}
+
+/**
+ * Compare the paths of two resources. The bundle merges them in this order: the ones in upper folders come first, so that
+ * those in subfolders override them, and on the same level the names decide. `globSync()` goes through the files and the
+ * folders by name instead, so `admin/en.json` comes before `en.json` (#836)
+ */
+function compareResourcePaths(a: string, b: string): number {
+  const namesA = a.split('/')
+  const namesB = b.split('/')
+  const i = namesA.findIndex((name, index) => name !== namesB[index])
+  if (i === -1 || namesA.length !== namesB.length) {
+    return namesA.length - namesB.length
+  }
+  return namesA[i] < namesB[i] ? -1 : 1
 }
 
 /** The folder where a pattern starts, such as `/src/locales` of `/src/locales/**` */

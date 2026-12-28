@@ -3,7 +3,7 @@ import type { MessageCompilerContext } from '@intlify/core-base'
 import { compile, createMessageContext } from '@intlify/core-base'
 import fs from 'node:fs'
 import os from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { bundleAndRun, getCurrentTestBundler } from './utils'
 
@@ -66,6 +66,32 @@ describe('the same key in several locale files', () => {
     const messages = await bundle({ items: ['a', 'b'] }, { items: { first: 'first' } })
     expect(Object.keys(messages.items)).toEqual(['first'])
     expect(format(messages.items.first)).toBe('first')
+  })
+
+  // by name, `admin` comes before `en.json` (#836)
+  test('files in subfolders are merged after the ones above them', async () => {
+    const files = [
+      'en.json',
+      'admin/en.json',
+      'fruits/en.json',
+      'user/en.json',
+      'user-admin/en.json',
+      'admin/nested/en.json',
+      'user/nested/en.json',
+      'user-admin/nested/en.json'
+    ]
+    for (const file of files) {
+      fs.mkdirSync(join(root, dirname(file)), { recursive: true })
+      fs.writeFileSync(join(root, file), JSON.stringify({ [file]: 'text', title: file }))
+    }
+    const { exports: messages } = await bundleAndRun(
+      '@intlify/unplugin-vue-i18n/messages',
+      getCurrentTestBundler(),
+      { input: './fixtures/bundle-messages.ts', include: [join(root, '**')] }
+    )
+    const { title, ...others } = messages.en
+    expect(Object.keys(others)).toEqual(files)
+    expect(format(title)).toBe(files.at(-1))
   })
 
   test('a key can be the name of a member of `Object.prototype`', async () => {

@@ -3,9 +3,9 @@ packages:
   - examples/**
 catalogs:
   intlify:
-    '@intlify/shared': ~11.6.0
-    '@intlify/message-compiler': ~11.6.0
-    vue-i18n: ~11.6.0
+    '@intlify/shared': ~11.7.0
+    '@intlify/message-compiler': ~11.7.0
+    vue-i18n: ~11.7.0
   vite:
     '@vitejs/plugin-vue': ^6.0.6
     vite: 8.4.6
@@ -26,8 +26,8 @@ allowBuilds:
   oxc-resolver: true
   unrs-resolver: true
 overrides:
-  '@intlify/shared': ~11.6.0
-  '@intlify/message-compiler': ~11.6.0
-  '@intlify/core-base': ~11.6.0
-  vue-i18n: ~11.6.0
-  petite-vue-i18n: ~11.6.0
+  '@intlify/shared': ~11.7.0
+  '@intlify/message-compiler': ~11.7.0
+  '@intlify/core-base': ~11.7.0
+  vue-i18n: ~11.7.0
+  petite-vue-i18n: ~11.7.0

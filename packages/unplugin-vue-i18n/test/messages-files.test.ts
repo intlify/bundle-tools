@@ -209,6 +209,17 @@ describe.skipIf(!isTestFramework('vite'))('locale files changed on the Vite dev 
     }
   )
 
+  test('a file that `onlyLocales` leaves out', async () => {
+    const { write, emit, loadBundle } = await start(
+      { 'en.json': '{ "hello": "hi" }' },
+      { onlyLocales: 'en' }
+    )
+    write('it.json', '{ "hello": "ciao" }')
+    await emit('add', 'it.json')
+    expect(await loadBundle()).toEqual(['en.json'])
+    expect(await emit('change', 'it.json')).toEqual(NOTHING)
+  })
+
   test('a removed file that is imported directly updates the modules that import it', async () => {
     const files = { 'en.json': '{}', 'fr.yaml': 'hello: a' }
     const { remove, emit } = await start(files, { main: "import './locales/fr.yaml'\n" })

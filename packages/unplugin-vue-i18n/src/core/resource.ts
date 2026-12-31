@@ -507,20 +507,27 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         if (environment && !bundledPaths.has(environment)) {
           bundledPaths.set(environment, resourcePaths)
         }
+        // As in `<i18n>` blocks, leave out the locales that are not in `onlyLocales`. The locale of a
+        // file is its name
+        const { onlyLocales } = opts
+        const paths = [...resourcePaths].filter(
+          path => !onlyLocales.length || onlyLocales.includes(parsePath(path).name)
+        )
         // Return an empty bundle rather than nothing, with a warning: with nothing, Vite reads the
         // virtual id as a file and fails with an unclear error (the id has a NUL byte), and webpack
         // and rspack give an empty module silently.
-        if (resourcePaths.size === 0) {
+        if (paths.length === 0) {
+          const names = onlyLocales.length ? '`include` and `onlyLocales`' : '`include`'
           warn(
-            `\`${INTLIFY_BUNDLE_IMPORT_ID}\` is imported, but no locale resources match \`include\``
+            `\`${INTLIFY_BUNDLE_IMPORT_ID}\` is imported, but no locale resources match ${names}`
           )
         }
         const hmr = ctx.hmr && isClient(this as ViteHookContext)
-        const code = generateBundleResources(resourcePaths, hmr)
+        const code = generateBundleResources(paths, hmr)
 
         // watch resources to invalidate on change (webpack). Removed ones can come back, but the Vite dev
         // server cannot resolve them. It notices them by itself
-        for (const p of environment?.mode === 'dev' ? resourcePaths : knownPaths) {
+        for (const p of environment?.mode === 'dev' ? paths : knownPaths) {
           this.addWatchFile(p)
         }
 
@@ -749,7 +756,7 @@ function generateJsTsBlock(
   }
 }
 
-function generateBundleResources(resources: Set<string>, hmr: boolean) {
+function generateBundleResources(resources: string[], hmr: boolean) {
   const codes = []
   const sources: string[] = []
   const imports: { statement: string; varName: string }[] = []

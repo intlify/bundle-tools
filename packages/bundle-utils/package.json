@@ -47,7 +47,10 @@
   "exports": {
     ".": {
       "import": "./lib/index.mjs",
-      "require": "./lib/index.cjs"
+      "require": {
+        "types": "./lib/index.d.cts",
+        "default": "./lib/index.mjs"
+      }
     },
     "./lib/*": "./lib/*",
     "./package.json": "./package.json"

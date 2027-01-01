@@ -664,6 +664,8 @@ If do you will use this option, you need to enable `jitCompilation` option.
 
   By using it you can exclude from the bundle those localizations that are not specified in this option.
 
+  In `@intlify/unplugin-vue-i18n/messages`, the locale of a file is its name: `['en']` also leaves out `en-US.json`.
+
 ### `useVueI18nImportName` (Experimental)
 
 - **Type:** `boolean`

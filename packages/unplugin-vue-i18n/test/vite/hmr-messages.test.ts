@@ -257,6 +257,19 @@ describe('HMR of locale messages', () => {
     }
   })
 
+  test.each([true, undefined])(
+    'the page is not reloaded for a file that `onlyLocales` leaves out, with `hmr: %s`',
+    async hmr => {
+      const { edit, remove, hmrFor } = await start({ hmr, onlyLocales: 'en' }, { modules: [] })
+      expect(await hmrFor('shared.json5', 'change', 300)).toEqual([])
+      edit('new/de.json', '{ "new": "new" }')
+      expect(await hmrFor('new/de.json', 'add', 300)).toEqual([])
+      remove('new/de.json')
+      expect(await hmrFor('new/de.json', 'unlink', 300)).toEqual([])
+      expect(await hmrFor('en.json')).toHaveLength(1)
+    }
+  )
+
   // Vite has no module of the link, but of the file, for which it gets another event
   test('the page is not reloaded for the event of a symbolic link to a locale file that changes', async () => {
     const { hmrFor } = await start()

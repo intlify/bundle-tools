@@ -135,6 +135,11 @@ export function resourcePlugin(
   const vueI18nAliasName = module
   debug(`vue-i18n alias name: ${vueI18nAliasName}`)
 
+  // As in `<i18n>` blocks, the `messages` bundle leaves out the locales that are not in `onlyLocales`. The locale
+  // of a file is its name
+  const isBundledLocale = (path: string) =>
+    !onlyLocales.length || onlyLocales.includes(parsePath(path).name)
+
   let vuePlugin: RollupPlugin | null = null
   // NOTE:
   // webpack cannot dynamically resolve vue compiler, so use the compiler statically with import syntax
@@ -288,6 +293,7 @@ export function resourcePlugin(
               if (
                 type !== 'update' &&
                 RE_BUNDLED_FORMAT.test(file) &&
+                isBundledLocale(file) &&
                 include &&
                 createFilter(include, exclude)(file)
               ) {
@@ -305,7 +311,7 @@ export function resourcePlugin(
         // JSON resources are normal modules now (no virtual ids), so vite handles their HMR.
         // Only the `messages` bundle still needs a nudge: invalidate it when an included file changes.
         const key = normalize(file)
-        if (!(include && createFilter(include, exclude)(key))) return
+        if (!(include && createFilter(include, exclude)(key) && isBundledLocale(key))) return
 
         const affected = new Set(modules)
         const mod = server.moduleGraph.getModuleById(
@@ -405,11 +411,14 @@ export function resourcePlugin(
             })
             resourcePaths = [...resourcePaths, ...paths.sort(compareResourcePaths)]
           }
-          resourcePaths = resourcePaths.filter((el, pos) => resourcePaths.indexOf(el) === pos)
+          resourcePaths = resourcePaths.filter(
+            (el, pos) => resourcePaths.indexOf(el) === pos && isBundledLocale(el)
+          )
           // Say why the bundle is empty, for example because of a typo in `include`
           if (!resourcePaths.some(path => RE_RESOURCE_FORMAT.test(path))) {
+            const names = onlyLocales.length ? '`include` and `onlyLocales`' : '`include`'
             warn(
-              `\`${INTLIFY_BUNDLE_IMPORT_ID}\` is imported, but no locale resources match \`include\``
+              `\`${INTLIFY_BUNDLE_IMPORT_ID}\` is imported, but no locale resources match ${names}`
             )
           }
           // This bundle takes only JSON / YAML resources on v11, so JS / TS files under `include`

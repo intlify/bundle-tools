@@ -49,3 +49,41 @@ describe('no locale resources match `include`', () => {
     )
   })
 })
+
+// the locale of a file is its name
+test('import with `onlyLocales`', async () => {
+  const { exports: messages } = await bundleAndRun(
+    '@intlify/unplugin-vue-i18n/messages',
+    bundleVite,
+    {
+      input: './fixtures/bundle-messages.ts',
+      strictMessage: false,
+      include: [resolve(__dirname, '../fixtures/locales/**')],
+      onlyLocales: ['en', 'ja']
+    }
+  )
+  expect(Object.keys(messages).sort()).toEqual(['en', 'ja'])
+})
+
+test('import with `onlyLocales` that leaves no resources', async () => {
+  const spyConsoleWarn = vi.spyOn(global.console, 'warn').mockImplementation(() => {})
+  try {
+    const { exports: messages } = await bundleAndRun(
+      '@intlify/unplugin-vue-i18n/messages',
+      bundleVite,
+      {
+        input: './fixtures/bundle-messages.ts',
+        strictMessage: false,
+        include: [resolve(__dirname, '../fixtures/locales/**')],
+        onlyLocales: ['de']
+      }
+    )
+    expect(Object.keys(messages)).toEqual([])
+    expect(spyConsoleWarn).toHaveBeenCalledWith(
+      expect.anything(),
+      '`@intlify/unplugin-vue-i18n/messages` is imported, but no locale resources match `include` and `onlyLocales`'
+    )
+  } finally {
+    spyConsoleWarn.mockRestore()
+  }
+})

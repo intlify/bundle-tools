@@ -300,6 +300,8 @@ describe('strings that are put together', () => {
     [`const key = 'status.' + list + '.on'`, ['status.list.on']],
     ['const key = `status.${list}.on`', ['status.list.on']],
     ["const key = `status.${'list.' + status}`", ['status.list.on']],
+    // the first part can be empty
+    [`const key = prefix + 'status.on'`, ['status.on']],
     // it could be any key, unless it is passed to `t()`
     ['const key = `${page}.title`', []],
     ['t(`${page}.status.title`)', ['page.status.title']],
@@ -320,6 +322,8 @@ describe('other names of the functions', () => {
     'const translate = props.t ?? i18n.global.t',
     'const show = (item, translate = i18n.global.t) => item',
     `import { t as translate } from './i18n'`,
+    `import t from './i18n'; const translate = t`,
+    'const t = useTranslate(); const translate = t',
     'const { t: first } = useI18n(); const translate = first'
   ])('%s', content => {
     expect(analyze(`${content}; translate(key)`, 'src/page.js').isDynamic).toBe(true)
@@ -331,6 +335,19 @@ describe('other names of the functions', () => {
   test('of `tm()`', () => {
     const { keeps } = analyze(`const { tm: messages } = useI18n(); messages('nav')`, 'src/page.js')
     expect(keeps('nav.home')).toEqual(['nav.home'])
+  })
+
+  test('of `tm()` and `t()` in two functions', () => {
+    const { keeps } = analyze(
+      `function a({ tm: get }) { get('nav') } function b({ t: get }) { get('title') }`,
+      'src/page.js'
+    )
+    expect(keeps('nav.home')).toEqual(['nav.home'])
+  })
+
+  test('of a parameter', () => {
+    const content = '(t, key) => { const translate = t; return translate(key) }'
+    expect(analyze(content, 'src/page.js').isDynamic).toBe(true)
   })
 
   test.each([
@@ -348,6 +365,7 @@ describe('other names of the functions', () => {
     'export const { t: translate } = i18n.global',
     'const { t } = i18n.global; export { t as translate }',
     `export { t as translate } from './i18n'`,
+    `import t from './i18n'; export const i18n = { translate: t }`,
     'const { t } = i18n.global; export default t',
     'export const useTranslate = () => { const { t } = useI18n(); return { translate: t } }',
     'const { t } = useI18n(); provide(key, { translate: t })',

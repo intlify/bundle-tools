@@ -80,6 +80,32 @@ describe('UsedKeysCollector', () => {
       expect(keep(['status.', undefined, undefined, 'f'])).toEqual(['status.list.off'])
     })
 
+    test('keeps the keys below it, whatever comes after it', () => {
+      const collector = createUsedKeysCollector({})
+      collector.addPattern(['pages.', undefined, '.list'])
+      // an array, which has no keys below it
+      collector.addPattern(['pages.', undefined, '.list[0]'])
+      expect(collector.shouldKeepKey('pages.a.list')).toBe(true)
+      expect(collector.shouldKeepKey('pages.a.list.title')).toBe(true)
+      expect(collector.shouldKeepKey('pages.a.listing')).toBe(false)
+      expect(collector.shouldKeepKey('pages.list')).toBe(false)
+    })
+
+    test('takes the texts in their order', () => {
+      const collector = createUsedKeysCollector({})
+      collector.addPattern(['a-', undefined, '-b-', undefined, '-c'])
+      expect(collector.shouldKeepKey('a-x-b-x-c')).toBe(true)
+      expect(collector.shouldKeepKey('a-x-c-x-b')).toBe(false)
+      expect(collector.shouldKeepKey('a-x-b-c')).toBe(false)
+    })
+
+    test('is fast with many parts that are not known', () => {
+      const collector = createUsedKeysCollector({})
+      const parts = Array.from({ length: 20 }, () => [undefined, '-']).flat()
+      collector.addPattern(['a-', ...parts, 'b'])
+      expect(collector.shouldKeepKey(`a-${'x-'.repeat(200)}c`)).toBe(false)
+    })
+
     test('only takes one without a start if it is a key', () => {
       expect(keep([undefined, '.status'])).toEqual([])
       expect(keep([undefined, '.status'], true)).toEqual(['page.status'])

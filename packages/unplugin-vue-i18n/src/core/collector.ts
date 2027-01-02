@@ -56,6 +56,31 @@ function normalizeKey(key: string): string {
     : key
 }
 
+interface KeyPattern {
+  /** The known texts of a string that is put together, in their order. There can be anything between them */
+  texts: string[]
+  /** Whether the keys below the ones that match are used, too */
+  withKeysBelow: boolean
+}
+
+/** Whether a key that has the first text of a pattern matches the other ones, too */
+function matchesPattern(key: string, { texts, withKeysBelow }: KeyPattern): boolean {
+  // the key of an array is known as a whole
+  if (texts.length === 1) return key === texts[0]
+
+  const last = texts.at(-1)!
+  let position = texts[0].length
+  for (const text of texts.slice(1, -1)) {
+    const index = key.indexOf(text, position)
+    if (index === -1) return false
+    position = index + text.length
+  }
+  return (
+    (key.endsWith(last) && key.length - last.length >= position) ||
+    (withKeysBelow && key.includes(`${last}.`, position))
+  )
+}
+
 /** Gets the keys of the arrays that a key can be in: `a.0.b.1` is in `a` and in `a.0.b` */
 function getArrayKeys(key: string): string[] {
   if (key.length > MAX_KEY_LENGTH) return []
@@ -67,7 +92,7 @@ export function createUsedKeysCollector(options: TreeShakingOptions): UsedKeysCo
   const usedTrees = new Set<string>()
   let hasUnknownTree = false
   // the keys that are put together, by the text that they start with
-  const patterns = new Map<string, Map<string, RegExp>>()
+  const patterns = new Map<string, Map<string, KeyPattern>>()
   const dynamicFiles = new Set<string>()
   const safelistPatterns = options.safelist || []
   const safelist = safelistPatterns.map(toSafelistRegExp)
@@ -76,11 +101,11 @@ export function createUsedKeysCollector(options: TreeShakingOptions): UsedKeysCo
   // the answers of `shouldKeepKey()`, as the locales have the same keys
   const answers = new Map<string, boolean>()
 
-  function setPattern(key: string, suffix = ''): void {
+  function setPattern(key: string, withKeysBelow: boolean): void {
     const texts = key.split(UNKNOWN)
-    const sameStart = patterns.get(texts[0]) ?? new Map<string, RegExp>()
+    const sameStart = patterns.get(texts[0]) ?? new Map<string, KeyPattern>()
     patterns.set(texts[0], sameStart)
-    sameStart.set(key, new RegExp(`^${texts.map(escapeRegExp).join('.*')}${suffix}$`, 's'))
+    if (withKeysBelow || !sameStart.has(key)) sameStart.set(key, { texts, withKeysBelow })
   }
 
   /** Whether a key above this one is used in a way that can give all keys below it */
@@ -101,10 +126,10 @@ export function createUsedKeysCollector(options: TreeShakingOptions): UsedKeysCo
     return false
   }
 
-  function matchesPattern(keyPath: string): boolean {
+  function matchesAnyPattern(keyPath: string): boolean {
     for (let end = 0; end <= keyPath.length; end++) {
       for (const pattern of patterns.get(keyPath.slice(0, end))?.values() ?? []) {
-        if (pattern.test(keyPath)) return true
+        if (matchesPattern(keyPath, pattern)) return true
       }
     }
     return false
@@ -145,9 +170,9 @@ export function createUsedKeysCollector(options: TreeShakingOptions): UsedKeysCo
 
       for (const form of [key, normalizeKey(key)]) {
         // with the keys below it, as `tm()` can take it, too
-        if (isSpecific(form)) setPattern(form, '(?:\\..*)?')
+        if (isSpecific(form)) setPattern(form, true)
         // each unknown part can be the index of an array
-        for (const array of getArrayKeys(form)) if (isSpecific(array)) setPattern(array)
+        for (const array of getArrayKeys(form)) if (isSpecific(array)) setPattern(array, false)
       }
       answers.clear()
     },
@@ -167,7 +192,7 @@ export function createUsedKeysCollector(options: TreeShakingOptions): UsedKeysCo
         answer =
           usedKeys.has(keyPath) ||
           isBelowUsedKey(keyPath) ||
-          matchesPattern(keyPath) ||
+          matchesAnyPattern(keyPath) ||
           isInSafelist(keyPath)
         answers.set(keyPath, answer)
       }

@@ -19,7 +19,7 @@ const RE_RENDER_FUNCTION = /^(?:h|create(?:VNode|Element))$/
 const RE_ARRAY_METHOD = /^(?:map|flatMap|forEach|filter|find\w*|some|every)$/
 // a key in a longer string: `menu.home` in `See menu.home`, and `close` in `$t:close`
 const RE_KEY_IN_STRING =
-  /(?<![\p{L}\p{N}_$-])[\p{L}_$][\p{L}\p{N}_$-]*(?:\.[\p{L}\p{N}_$-]+)+|(?<=^[^\s:]+:)[^\s:]+$/gu
+  /(?<![\p{L}\p{N}_$.-])[\p{L}_$][\p{L}\p{N}_$-]*(?:\.[\p{L}\p{N}_$-]+)+|(?<=^[^\s:]+:)[^\s:]+$/gu
 // a call in a text, but not in `can't(...)`. The groups are the name of the function, and the quote and the text of a key that
 // is a string
 const RE_TEXT_CALL =
@@ -105,9 +105,11 @@ export function analyzeFile(content: string, file: string, collector: UsedKeysCo
 
   /** Finds the names of the functions in a script */
   function findNames(ast: AstNode): void {
-    const getFunction = (node: AstNode | null) => (node ? getFunctionName(node, false) : undefined)
     const add = (name: string | undefined, original: string | undefined) => {
-      if (name && original) names.set(name, original)
+      // the same name can be `t` in one place and `tm` in another. Take the one that gives more messages
+      if (name && original && !RE_TREE_FUNCTION.test(names.get(name) ?? '')) {
+        names.set(name, original)
+      }
     }
     // the calls in another file are not known if they have another name
     const share = (name: string | undefined, original: string | undefined) => {
@@ -121,16 +123,16 @@ export function analyzeFile(content: string, file: string, collector: UsedKeysCo
           for (const property of node.properties) {
             add(getBoundName(property.value), getOriginal(getPropertyName(property)))
           }
-        } else if (node.type === 'ImportSpecifier') {
-          add(node.local.name, getOriginal(node.imported.name))
+        } else if (node.type === 'ImportSpecifier' || node.type === 'ImportDefaultSpecifier') {
+          add(node.local.name, getOriginal((node.imported ?? node.local).name))
         } else if (node.type === 'VariableDeclarator') {
-          add(node.id.name, getFunction(node.init))
+          add(node.id.name, node.init ? getFunctionName(node.init) : undefined)
         } else if (
           (node.type === 'AssignmentExpression' || node.type === 'AssignmentPattern') &&
           node.left.name
         ) {
           // `translate = t`, also as the default of a parameter
-          add(node.left.name, getFunction(node.right))
+          add(node.left.name, getFunctionName(node.right))
         } else if (
           // `app.config.globalProperties.$translate = i18n.global.t`
           node.type === 'AssignmentExpression' ||
@@ -139,7 +141,9 @@ export function analyzeFile(content: string, file: string, collector: UsedKeysCo
           node.type === 'ClassProperty'
         ) {
           const name = node.left ? getMemberName(node.left) : getPropertyName(node)
-          share(name, getFunction(node.right ?? node.value))
+          const value = node.right ?? node.value
+          // `t` can also be another variable, such as in `{ time: t }`
+          share(name, value ? getFunctionName(value, false) : undefined)
         } else if (node.type === 'ExportDefaultDeclaration') {
           share('default', getFunctionName(node.declaration))
         }
@@ -164,8 +168,7 @@ export function analyzeFile(content: string, file: string, collector: UsedKeysCo
   /**
    * Gets the name of the function that an expression gives, such as `t` for `i18n.global.t`
    *
-   * @param isFunction - Whether the expression is a function for sure, as it is called. Otherwise, a variable with the name
-   *   `t` can be anything, such as in `{ time: t }`
+   * @param isFunction - Whether to take a variable with the name `t` for this function if the file does not say where it is from
    */
   function getFunctionName(node: AstNode, isFunction = true): string | undefined {
     if (node.type === 'Identifier') {
@@ -332,12 +335,18 @@ export function analyzeFile(content: string, file: string, collector: UsedKeysCo
   /** Takes a string as a key, and also the keys in it, such as `menu.home` of `$t:menu.home` */
   function addString(text: string): void {
     collector.addKey(text)
+    addKeysInString(text)
+  }
+
+  function addKeysInString(text: string): void {
     for (const [key] of text.matchAll(RE_KEY_IN_STRING)) collector.addKey(key)
   }
 
   function addParts(parts: (string | undefined)[]): void {
-    if (parts.includes(undefined)) collector.addPattern(parts)
-    else addString(parts.join(''))
+    if (!parts.includes(undefined)) return addString(parts.join(''))
+    collector.addPattern(parts)
+    // `prefix + 'menu.home'`, as the prefix can be empty
+    for (const part of parts.slice(1)) if (part) addKeysInString(part)
   }
 
   /** Looks at a source without an AST, such as a Pug template */

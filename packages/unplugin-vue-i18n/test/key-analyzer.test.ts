@@ -415,11 +415,21 @@ describe('sources without an AST', () => {
     'p {{ $t(`status.${status}`) }}',
     `p {{ $t('status.' + status) }}`,
     `p(:title='$t(key)')`,
+    'p(v-for="title in keys.map($t)")',
+    'p {{ keys.map($i18n.t, x) }}',
     'p(v-t="key")',
-    'i18n-t(:keypath="key")'
+    'i18n-t(:keypath="key")',
+    'i18n-t(tag="p" v-bind="props")'
   ])('Pug, only known when the app runs: %s', content => {
     expect(analyzePug(content).isDynamic).toBe(true)
   })
+
+  test.each(['p {{ keys.map(get) }} {{ keys.join($t) }}', 'my-list(v-bind="props")'])(
+    'Pug, without the key of a message: %s',
+    content => {
+      expect(analyzePug(content).isDynamic).toBe(false)
+    }
+  )
 
   test('Pug: other names of the functions', () => {
     const script = '<script setup>const { t: $tr, tm: messages } = useI18n()</script>'
@@ -428,6 +438,9 @@ describe('sources without an AST', () => {
     expect(analyzePugWithNames('p {{ $tr(key) }}').isDynamic).toBe(true)
     expect(analyzePugWithNames(`p {{ $tr('key') }}`).isDynamic).toBe(false)
     expect(analyzePugWithNames(`p {{ messages('nav') }}`).keeps('nav.home')).toHaveLength(1)
+    expect(analyzePugWithNames('p {{ keys.map($tr) }}').isDynamic).toBe(true)
+    const { keeps } = analyzePugWithNames(`p {{ ['nav'].map(messages) }}`)
+    expect(keeps('nav.home')).toEqual(['nav.home'])
   })
 
   test('Pug: `tm()` and strings that are put together', () => {

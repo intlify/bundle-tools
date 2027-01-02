@@ -24,6 +24,10 @@ const RE_KEY_IN_STRING =
 // is a string
 const RE_TEXT_CALL =
   /(?<![\w$-])(?<!\w['’])([\w$]+)\s*(?:<[^<>()]*>\s*)?(?:\?\.)?\(\s*(?:(?:(["'])((?:(?!\2)[^\\\n])*)\2|(`)([^`\\$]*)`)\s*[,)])?/g
+// one of these functions, or another one, as the first argument of a method
+const RE_TEXT_CALLBACK = /\.(\w+)\(\s*(?:[\w$]+\??\.)*([\w$]+)\s*[,)]/g
+// an object with the props of `<i18n-t>`
+const RE_TEXT_PROPS = /(?:i18n-t|[iI]18nT|[Tt]ranslation)[\s(][\s\S]*?[\s(]v-bind\s*=/
 // the other nodes of TypeScript are types
 const RE_TS_WITH_CODE =
   /^TS(?:(?:As|Satisfies|NonNull|Instantiation)Expression|TypeAssertion|Enum\w*|Module\w*|ExportAssignment|ParameterProperty)$/
@@ -65,6 +69,11 @@ export function analyzeFile(content: string, file: string, collector: UsedKeysCo
     return [...text.matchAll(RE_TEXT_CALL)].filter(
       ([, name]) => names.has(name) || getOriginal(name)
     )
+  }
+
+  /** Whether the function with a name gives all messages below its key */
+  function isTreeFunction(name: string): boolean {
+    return RE_TREE_FUNCTION.test(names.get(name) ?? name)
   }
 
   function markDynamic(): void {
@@ -355,10 +364,17 @@ export function analyzeFile(content: string, file: string, collector: UsedKeysCo
     for (const [, name, , key, , literal] of getCallsInText(text)) {
       const known = key ?? literal
       if (known === undefined) markDynamic()
-      if (RE_TREE_FUNCTION.test(names.get(name) ?? name)) collector.addTree(known)
+      if (isTreeFunction(name)) collector.addTree(known)
     }
-    // `:keypath="key"` and `v-t="key"`, but not `v-t="'key'"`
+    // `keys.map(t)`
+    for (const [, method, name] of text.matchAll(RE_TEXT_CALLBACK)) {
+      if (RE_ARRAY_METHOD.test(method) && (names.has(name) || getOriginal(name))) {
+        readKey(undefined, isTreeFunction(name))
+      }
+    }
+    // `:keypath="key"` and `v-t="key"`, but not `v-t="'key'"`. And `i18n-t(v-bind="props")`
     if (
+      RE_TEXT_PROPS.test(text) ||
       /(?<![\w-])(?:(?:v-bind)?:keypath|v-t)\s*=\s*(["'])(?!\s*["'`][^"'`$]*["'`]\s*\1)/.test(text)
     ) {
       markDynamic()

@@ -309,6 +309,8 @@ The following keys are kept:
 
 Files in other formats, such as a JSON file with the titles of a menu, can also be in `scanPatterns`. The words and the quoted strings in them are taken as keys.
 
+A locale file can have the messages of all locales (`{ "en": { ... }, "ja": { ... } }`), or only a part of the messages of a locale, such as `{ "save": "Save" }` in `en/common.json` for the key `common.save`. A message in such a file is kept if a key in use ends with its path in the file, without the locale. If a key stands for all messages of a file, such as `tm('menu')` or ``t(`menu.${name}`)``, the path of the file must have its name: `en/menu.json` or `menu/en.json`. If the plugin cannot tell what a file is for, it keeps all of its messages and warns about it.
+
 A key that is only known at runtime, such as in `t(variable)` or ``t(`error.${code}`)``, and in a message with `@:{name}`, is a dynamic key. A function that passes a key on also has one, such as `const translate = key => t(key)`. By default (`dynamicKeyStrategy: 'keep-all'`), a single dynamic key disables tree-shaking, and the plugin warns about it with the name of the file. As most large applications have some dynamic keys, set `dynamicKeyStrategy: 'ignore'` to remove unused keys from them.
 
 > [!NOTE]

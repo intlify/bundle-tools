@@ -45,6 +45,7 @@ import type {
 import type { ResolvedOptions } from '../core/options'
 import type { PluginOptions } from '../types'
 import type { VueQuery } from '../vue'
+import type { UsedKeys } from './collector'
 import type { ViteHookContext } from './hmr'
 
 const INTLIFY_BUNDLE_IMPORT_ID = '@intlify/unplugin-vue-i18n/messages'
@@ -91,7 +92,7 @@ export function resourcePlugin(
     transformI18nBlock
   }: ResolvedOptions,
   meta: UnpluginContextMeta,
-  collector?: import('./collector').UsedKeysCollector | null
+  usedKeys?: UsedKeys
 ): UnpluginOptions {
   function resolveIncludeExclude() {
     const customBlockInclude =
@@ -136,15 +137,27 @@ export function resourcePlugin(
    * Gets which keys of the messages to keep, or `undefined` to keep all of them
    *
    * @param lang - The format of the messages. JS and TS keep all their keys
+   * @param file - The file of the messages, if the app can put them anywhere. Otherwise, their paths are the keys
    */
-  async function getUsedKeyFilter(context: UnpluginBuildContext, lang: string) {
-    if (!collector?.scan || /^\.?[cm]?[jt]s$/.test(lang)) return
+  async function getUsedKeyFilter(
+    context: UnpluginBuildContext,
+    lang: string,
+    file?: string
+  ): Promise<CodeGenOptions['usedKeyFilter']> {
+    if (!usedKeys?.scan || /^\.?[cm]?[jt]s$/.test(lang)) return
     // webpack does not know that the result depends on the source files, and would keep an old one in its cache
     const native = context.getNativeBuildContext?.()
     if (native?.framework === 'webpack') native.loaderContext?.cacheable(false)
     // webpack loads the locale files while the source files are still scanned
-    if (!(await collector.scan)) return
-    return (keyPath: string) => collector.shouldKeepKey(keyPath)
+    const collector = await usedKeys.scan
+    if (!collector) return
+    if (!file) return keyPath => collector.shouldKeepKey(keyPath)
+
+    let filter: ReturnType<typeof collector.createFilter> | undefined
+    return (keyPath, messages) => {
+      filter ??= collector.createFilter(file, messages)
+      return filter(keyPath)
+    }
   }
 
   const getVueI18nAliasPath = ({ ssr = false, runtimeOnly = false }) => {
@@ -340,7 +353,7 @@ export function resourcePlugin(
       // that Rollup asks the plugins after this one
       shouldTransformCachedModule({ id }) {
         // a module in the cache has been transformed before, so the filter is there
-        return collector?.scan && _filter?.(id) ? true : undefined
+        return usedKeys?.scan && _filter?.(id) ? true : undefined
       },
 
       handleHotUpdate({ file, modules, server }) {
@@ -540,7 +553,7 @@ export function resourcePlugin(
               jit: true,
               onlyLocales,
               forceStringify,
-              usedKeyFilter: await getUsedKeyFilter(this, langInfo)
+              usedKeyFilter: await getUsedKeyFilter(this, langInfo, filename)
             }
           ) as CodeGenOptions
           debug('parseOptions', parseOptions)
@@ -797,7 +810,7 @@ async function generateBundleResources(
     escapeHtml?: boolean
     jit?: boolean
     transformI18nBlock?: PluginOptions['transformI18nBlock']
-    usedKeyFilter?: ((keyPath: string) => boolean) | undefined
+    usedKeyFilter?: CodeGenOptions['usedKeyFilter']
   }
 ) {
   const codes = []
@@ -907,7 +920,7 @@ function getOptions(
     escapeHtml?: boolean
     jit?: boolean
     transformI18nBlock?: PluginOptions['transformI18nBlock'] | null
-    usedKeyFilter?: ((keyPath: string) => boolean) | undefined
+    usedKeyFilter?: CodeGenOptions['usedKeyFilter']
   }
 ): Record<string, unknown> {
   const mode: DevEnv = isProduction ? 'production' : 'development'

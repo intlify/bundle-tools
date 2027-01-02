@@ -32,6 +32,8 @@ interface SourceLocationable {
   } | null
 }
 
+type UsedKeyFilter = (keyPath: string, messages: Record<string, unknown>) => boolean
+
 /**
  * @internal
  */
@@ -55,9 +57,9 @@ export interface CodeGenOptions {
   transformI18nBlock?: (source: string | Buffer) => string
   /**
    * When provided, only keys matching this filter will be included in output.
-   * The function receives a dot-separated key path and returns true to keep.
+   * The function receives a dot-separated key path and the messages that this path starts from, and returns true to keep.
    */
-  usedKeyFilter?: (keyPath: string) => boolean
+  usedKeyFilter?: UsedKeyFilter
   onWarn?: (msg: string) => void
   onError?: (
     msg: string,
@@ -444,20 +446,26 @@ export function generateResourceAst(
 
 export function filterMessageKeys(
   messages: Record<string, unknown>,
-  shouldKeep: (keyPath: string) => boolean,
-  parentPath: string[] = []
+  shouldKeep: UsedKeyFilter,
+  parentPath: string[] = [],
+  allMessages = messages
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(messages)) {
     const currentPath = [...parentPath, key]
     const dotPath = currentPath.join('.')
     if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-      const filtered = filterMessageKeys(value as Record<string, unknown>, shouldKeep, currentPath)
+      const filtered = filterMessageKeys(
+        value as Record<string, unknown>,
+        shouldKeep,
+        currentPath,
+        allMessages
+      )
       if (Object.keys(filtered).length > 0) {
         result[key] = filtered
       }
     } else {
-      if (shouldKeep(dotPath)) {
+      if (shouldKeep(dotPath, allMessages)) {
         result[key] = value
       }
     }
@@ -467,7 +475,7 @@ export function filterMessageKeys(
 
 export function filterMultiLocaleMessages(
   messages: Record<string, unknown>,
-  shouldKeep: (keyPath: string) => boolean
+  shouldKeep: UsedKeyFilter
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {}
   for (const [locale, localeMessages] of Object.entries(messages)) {

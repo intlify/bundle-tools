@@ -1,15 +1,10 @@
 import createDebug from 'debug'
 import { createUnplugin } from 'unplugin'
-import {
-  createUsedKeysCollector,
-  directivePlugin,
-  resolveOptions,
-  resourcePlugin,
-  treeShakingPlugin
-} from './core'
+import { directivePlugin, resolveOptions, resourcePlugin, treeShakingPlugin } from './core'
 import { raiseError, resolveNamespace, warn } from './utils'
 
 import type { UnpluginFactory, UnpluginInstance } from 'unplugin'
+import type { UsedKeys } from './core'
 import type { PluginOptions } from './types'
 
 const debug = createDebug(resolveNamespace('root'))
@@ -31,19 +26,16 @@ export const unpluginFactory: UnpluginFactory<PluginOptions | undefined> = (opti
   const resolvedOptions = resolveOptions(options)
   debug('plugin options (resolved):', resolvedOptions)
 
-  // Create shared collector if tree-shaking is enabled
-  const collector = resolvedOptions.treeShaking
-    ? createUsedKeysCollector(resolvedOptions.treeShaking)
-    : null
-
+  // What the tree-shaking plugin finds, for the one of the locale files
+  const usedKeys: UsedKeys = {}
   const plugins = []
 
   // Tree-shaking plugin runs first to collect used keys before locale files are processed
-  if (resolvedOptions.treeShaking && collector) {
-    plugins.push(treeShakingPlugin(resolvedOptions, collector))
+  if (resolvedOptions.treeShaking) {
+    plugins.push(treeShakingPlugin(resolvedOptions, usedKeys))
   }
 
-  plugins.push(resourcePlugin(resolvedOptions, meta, collector))
+  plugins.push(resourcePlugin(resolvedOptions, meta, usedKeys))
 
   if (resolvedOptions.optimizeTranslationDirective) {
     if (meta.framework === 'webpack') {

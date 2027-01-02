@@ -3,11 +3,12 @@ import { promises as fs } from 'node:fs'
 import { isAbsolute, posix, sep } from 'node:path'
 import createDebug from 'debug'
 import { getBaseDir, RE_EXCLUSION, resolveNamespace, search, warn } from '../utils'
+import { createUsedKeysCollector } from './collector'
 import { analyzeFile } from './key-analyzer'
 import { findResources, RE_RESOURCE_FORMAT } from './resource'
 
 import type { UnpluginOptions } from 'unplugin'
-import type { UsedKeysCollector } from './collector'
+import type { UsedKeys, UsedKeysCollector } from './collector'
 import type { ResolvedOptions } from './options'
 
 const debug = createDebug(resolveNamespace('tree-shaking'))
@@ -34,14 +35,15 @@ function toRelativePattern(pattern: string): string {
 
 export function treeShakingPlugin(
   resolvedOptions: ResolvedOptions,
-  collector: UsedKeysCollector
+  usedKeys: UsedKeys
 ): UnpluginOptions {
   let projectRoot = ''
   let isProductionBuild = false
 
-  /** Finds the keys that the source files use. Gives `false` if it cannot know them all */
-  async function scanSources(): Promise<boolean> {
+  /** Finds the keys that the source files use. Gives `undefined` if it cannot know them all */
+  async function scanSources(): Promise<UsedKeysCollector | undefined> {
     const { treeShaking, include = [], exclude, defaultSFCLang } = resolvedOptions
+    const collector = createUsedKeysCollector(treeShaking || {})
     const scanPatterns = treeShaking?.scanPatterns
     const patterns = scanPatterns
       ? [scanPatterns].flat().map(item => item.replace(/[^!].*/, toRelativePattern))
@@ -71,7 +73,7 @@ export function treeShakingPlugin(
       warn(
         `Tree-shaking: no source files found for ${JSON.stringify(patterns)} in ${cwd}. All keys will be preserved.`
       )
-      return false
+      return
     }
 
     const failed: string[] = []
@@ -87,6 +89,7 @@ export function treeShakingPlugin(
     for (const file of files) await analyze(file)
     // The messages can use others, too: `@:menu.home`
     for (const file of await findResources(include, exclude)) {
+      collector.addLocaleFile(file)
       if (RE_RESOURCE_FORMAT.test(file)) await analyze(file, true)
     }
     // The keys of these files are not known
@@ -94,12 +97,12 @@ export function treeShakingPlugin(
       warn(
         `Tree-shaking: failed to analyze ${failed.length} file(s), such as ${failed[0]}. All keys will be preserved.`
       )
-      return false
+      return
     }
 
-    const { usedKeys, dynamicFiles } = collector
+    const { dynamicFiles } = collector
     debug(
-      `scan complete: ${usedKeys.size} possible keys found, dynamic: ${dynamicFiles.size} files`
+      `scan complete: ${collector.usedKeys.size} possible keys found, dynamic: ${dynamicFiles.size} files`
     )
 
     if (dynamicFiles.size > 0) {
@@ -113,7 +116,7 @@ export function treeShakingPlugin(
       }
     }
 
-    return true
+    return collector
   }
 
   return {
@@ -134,11 +137,23 @@ export function treeShakingPlugin(
 
     async buildStart() {
       // The sources change in development, so all keys are kept there. A dev server can also start after a build
-      collector.scan = isProductionBuild ? scanSources() : undefined
-      await collector.scan
+      usedKeys.scan = isProductionBuild ? scanSources() : undefined
+      await usedKeys.scan
     },
 
-    buildEnd() {
+    async buildEnd() {
+      // Environments can be built at the same time with the same plugins. The locale files are filtered with the last scan
+      const collector = await usedKeys.scan
+      if (!collector) return
+
+      const { unknownFiles } = collector
+      if (unknownFiles.size > 0) {
+        const [first] = [...unknownFiles].sort()
+        warn(
+          `Tree-shaking: cannot tell which messages of ${unknownFiles.size} locale file(s) are used, such as ${first}. All of their keys will be preserved.`
+        )
+      }
+
       const diagnostics = collector.getDiagnostics()
       if (diagnostics.totalRemoved > 0) {
         debug(`tree-shaking: removed ${diagnostics.totalRemoved} unused message keys`)

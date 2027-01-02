@@ -1,4 +1,4 @@
-import { generate as generateYAML } from '../../src/yaml'
+import { generate as generateYAML, parse as parseYAML } from '../../src/yaml'
 
 const BOM = '\uFEFF'
 const types = ['plain', 'sfc', 'bare'] as const
@@ -27,6 +27,10 @@ describe('yaml that starts with a BOM generates the same code as without it', ()
     const options = { type: 'plain', filename: '/path/to/ja.yaml' } as const
     expect(generateYAML(BOM, options).code).toBe(generateYAML('', options).code)
   })
+})
+
+test('parse a yaml that starts with a BOM', () => {
+  expect(parseYAML(`${BOM}${source}`)).toEqual({ en: { hello: 'hello' } })
 })
 
 test('syntax error on the first line has the same position as without a BOM', () => {

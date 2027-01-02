@@ -4,7 +4,7 @@ import { isAbsolute, posix, sep } from 'node:path'
 import createDebug from 'debug'
 import { resolveNamespace } from '../utils'
 import { warn } from '../utils/log'
-import { analyzeFile, analyzeLinks } from './key-analyzer'
+import { analyzeFile } from './key-analyzer'
 import { findResources, RE_RESOURCE_FORMAT } from './resource'
 
 import type { UnpluginOptions } from 'unplugin'
@@ -39,7 +39,7 @@ export function treeShakingPlugin(
 
   /** Finds the keys that the source files use. Gives `false` if it cannot know them all */
   async function scanSources(): Promise<boolean> {
-    const treeShaking = resolvedOptions.treeShaking
+    const { treeShaking, include = [], exclude, defaultSFCLang } = resolvedOptions
     const scanPatterns = treeShaking?.scanPatterns
     // A pattern that starts with `!` leaves out files
     const patterns = scanPatterns
@@ -70,19 +70,19 @@ export function treeShakingPlugin(
     }
 
     const failed: string[] = []
-    const analyze = async (file: string, analyzeContent: typeof analyzeFile) => {
+    const analyze = async (file: string, isLocale = false) => {
       try {
-        analyzeContent(await fs.readFile(file, 'utf-8'), file, collector)
+        const content = await fs.readFile(file, 'utf-8')
+        analyzeFile(content, file, collector, { isLocale, defaultSFCLang })
       } catch (err) {
         debug(`failed to analyze file: ${file}`, err)
         failed.push(file)
       }
     }
-    for (const file of files) await analyze(file, analyzeFile)
+    for (const file of files) await analyze(file)
     // The messages can use others, too: `@:menu.home`
-    const { include = [], exclude } = resolvedOptions
     for (const file of await findResources(include, exclude)) {
-      if (RE_RESOURCE_FORMAT.test(file)) await analyze(file, analyzeLinks)
+      if (RE_RESOURCE_FORMAT.test(file)) await analyze(file, true)
     }
     // The keys of these files are not known
     if (failed.length > 0) {

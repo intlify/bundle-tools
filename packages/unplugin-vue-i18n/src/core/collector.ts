@@ -2,7 +2,7 @@ import type { TreeShakingOptions } from '../types'
 
 export interface UsedKeysCollector {
   readonly usedKeys: Set<string>
-  /** The source files with a key that is only known when the app runs */
+  /** The files with a key that is only known when the app runs */
   readonly dynamicFiles: Set<string>
   readonly safelistPatterns: string[]
   readonly removedKeys: Map<string, string[]>
@@ -30,8 +30,12 @@ export interface UsedKeysCollector {
   getDiagnostics(): { totalRemoved: number; byFile: Map<string, string[]> }
 }
 
-// stands for a part of a key that is not known
-const UNKNOWN = '\0'
+/** Stands for a part of a string that is not known */
+export const UNKNOWN = '\0'
+
+/** Gets the text of a string that is put together, with `UNKNOWN` for the parts that are `undefined` */
+export const joinParts = (parts: (string | undefined)[]): string =>
+  parts.map(part => part ?? UNKNOWN).join('')
 
 // A longer string, such as the path of an SVG image, is no key with an index
 const MAX_KEY_LENGTH = 1000
@@ -49,10 +53,12 @@ function toSafelistRegExp(pattern: string): RegExp {
 /** Gives a key the form that the messages have: `list[0].title` is `list.0.title`, and `nav["home"]` is `nav.home` */
 function normalizeKey(key: string): string {
   return key.includes('[') && key.length <= MAX_KEY_LENGTH
-    ? key.replace(
-        /\[(?:(\d+|\0)|(["'])(.*?)\2)\]/g,
-        (_, index, _quote, name) => `.${index ?? name}`
-      )
+    ? key
+        .replace(
+          /\[(?:(true|false|-?[\d.]+|\0)|(["'])(.*?)\2)\]/g,
+          (_, index, _quote, name) => `.${index ?? name}`
+        )
+        .replace(/^\./, '')
     : key
 }
 
@@ -162,8 +168,7 @@ export function createUsedKeysCollector(options: TreeShakingOptions): UsedKeysCo
     },
 
     addPattern(parts: (string | undefined)[], isKey = false) {
-      const text = parts.map(part => part ?? UNKNOWN).join('')
-      const key = text.replace(/\0+/g, UNKNOWN)
+      const key = joinParts(parts).replace(/\0+/g, UNKNOWN)
       // `${page}.${name}` can be any key
       const isSpecific = (key: string) =>
         isKey ? /[^\0\s.]/.test(key) : key.split(UNKNOWN)[0].length > 1

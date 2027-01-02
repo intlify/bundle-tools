@@ -48,11 +48,7 @@ export function generate(
     usedKeyFilter = undefined
   }: CodeGenOptions
 ): CodeGenResult<YAMLProgram> {
-  let value = Buffer.isBuffer(targetSource) ? targetSource.toString() : targetSource
-  // yaml-eslint-parser does not accept a BOM, so strip it as ESLint does before parsing
-  if (value.charCodeAt(0) === 0xfeff) {
-    value = value.slice(1)
-  }
+  let value = stripBOM(Buffer.isBuffer(targetSource) ? targetSource.toString() : targetSource)
 
   const options = {
     type,
@@ -146,6 +142,22 @@ export function generate(
     code,
     map: newMap != null ? newMap : undefined
   }
+}
+
+/**
+ * Parse a yaml resource, without compiling its messages
+ *
+ * @internal
+ */
+export function parse(source: string): unknown {
+  return getStaticYAMLValue(parseYAML(stripBOM(source)))
+}
+
+/**
+ * yaml-eslint-parser does not accept a BOM, so strip it as ESLint does before parsing
+ */
+function stripBOM(source: string): string {
+  return source.charCodeAt(0) === 0xfeff ? source.slice(1) : source
 }
 
 /**

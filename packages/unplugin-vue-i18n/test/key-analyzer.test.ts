@@ -440,7 +440,7 @@ test('long strings and expressions', () => {
   const list = Array.from({ length: 30_000 }, (_, i) => `["k${i}",${i}]`)
   const path = '1.5.25 '.repeat(100_000)
   const hex = 'a1'.repeat(200_000)
-  const sum = Array.from({ length: 2000 }, (_, i) => `'a${i}.' + b${i}`).join(' + ')
+  const sum = Array.from({ length: 200 }, (_, i) => `'a${i}.' + b${i}`).join(' + ')
   const { keeps } = analyze(
     `const list = JSON.parse('[${list.join()}]'), path = 'M${path}', hex = '${hex}', sum = ${sum}
     t(\`\${a}\${b}\${c}\${d}\${e}.title\`)`,

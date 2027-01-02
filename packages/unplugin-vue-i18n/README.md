@@ -264,7 +264,7 @@ If you want type definition of `@intlify/unplugin-vue-i18n/messages`, add `unplu
 
 ### Locale message tree-shaking
 
-unplugin-vue-i18n can statically analyze your application code to detect which locale message keys are used via `t()`, `$t()`, `v-t` directive, etc., and remove unused keys from the production bundle.
+unplugin-vue-i18n can statically analyze your application code to detect which locale message keys are used via `t()`, `$t()`, `v-t` directive, `<i18n-t>` component, etc., and remove unused keys from the production bundle.
 
 This is useful for large applications with many locale message keys where only a subset is actually used.
 
@@ -299,6 +299,17 @@ VueI18nPlugin({
 })
 ```
 
+The following keys are kept:
+
+- Keys that are passed to `t()`, `tc()`, `te()` (also `$t()`, `$tc()`, `$te()`), to the `v-t` directive, or to `keypath` of the `<i18n-t>` component. `tm()` keeps all keys below its key
+- Keys that are in your source files as a string, because they can reach `t()` through a variable. For example, `'menu.home'` in `const items = [{ label: 'menu.home' }]`. If the string has a dot, all keys below it are kept, too. This also goes for a key in a longer string, such as `'$t:menu.home'`
+- Keys that match a string that your source files put together, if it starts with a fixed text of at least 2 characters. For example, `` `error.${code}` `` and `'error.' + code` keep all keys that start with `error.`
+- Keys that match `safelist`
+
+Files in other formats, such as a JSON file with the titles of a menu, can also be in `scanPatterns`. The words and the quoted strings in them are taken as keys.
+
+A key that is only known at runtime, such as in `t(variable)` or ``t(`error.${code}`)``, is a dynamic key. A function that passes a key on also has one, such as `const translate = key => t(key)`. By default (`dynamicKeyStrategy: 'keep-all'`), a single dynamic key disables tree-shaking, and the plugin warns about it with the name of the file. As most large applications have some dynamic keys, set `dynamicKeyStrategy: 'ignore'` to remove unused keys from them.
+
 > [!NOTE]
 > Tree-shaking only runs in production builds. With Vite, this is a build with `NODE_ENV=production`, which `vite build` sets by default, and never the dev server. With webpack, it is every `mode` other than `development`, also on its dev server. Otherwise, all keys are preserved.
 
@@ -309,7 +320,13 @@ VueI18nPlugin({
 > Tree-shaking currently supports JSON and YAML locale files for global scope. Component-scoped `<i18n>` blocks (without `global` attribute) and JS/TS locale files are not tree-shaken.
 
 > [!WARNING]
-> If your application uses dynamic keys (e.g., `t(variable)`, ``t(`prefix.${suffix}`)``), tree-shaking may remove keys that are only referenced dynamically. By default (`dynamicKeyStrategy: 'keep-all'`), tree-shaking is automatically disabled when dynamic key usage is detected. If you set `dynamicKeyStrategy: 'ignore'`, make sure to add dynamically accessed keys to `safelist`.
+> The plugin cannot find the following keys, so make sure to add them to `safelist`:
+>
+> - With `dynamicKeyStrategy: 'ignore'`, keys that are not in your source files, such as those that come from a server
+> - Dynamic keys of a function that gets `t()` under another name, such as `translate` in `const getColumns = translate => [translate(variable)]`, which is called with `getColumns(t)`
+> - Keys that are only used in `node_modules`
+> - Keys that are only used in linked messages, such as `@:menu.home`
+> - Keys of messages that are read without these functions, such as with `getLocaleMessage('en').menu.home`
 
 ## 📦 Automatic bundling
 
@@ -676,7 +693,7 @@ If do you will use this option, you need to enable `jitCompilation` option.
 - **Type:** `boolean | TreeShakingOptions`
 - **Default:** `false`
 
-  Enable locale message tree-shaking to remove unused message keys from the production bundle. The plugin statically analyzes your source files to detect which keys are used via `t()`, `$t()`, `tc()`, `te()`, `d()`, `n()`, `v-t` directive, etc., and removes keys that are not referenced.
+  Enable locale message tree-shaking to remove unused message keys from the production bundle. The plugin statically analyzes your source files to detect which keys are used via `t()`, `$t()`, `tc()`, `te()`, `tm()`, `v-t` directive, `<i18n-t>` component, etc., and removes keys that are not referenced. See [Locale message tree-shaking](#locale-message-tree-shaking) for the keys that are kept.
 
   When set to `true`, default options are used. You can also pass an object for fine-grained control:
 
@@ -692,7 +709,8 @@ If do you will use this option, you need to enable `jitCompilation` option.
     /**
      * Strategy when dynamic key usage (e.g., t(variable)) is detected.
      * - 'keep-all': Disable tree-shaking and keep all keys (safe default).
-     * - 'ignore': Continue tree-shaking despite dynamic keys (use with safelist).
+     * - 'ignore': Continue tree-shaking despite dynamic keys. Keys that are in the source files as a string are kept,
+     *   and others need `safelist`.
      * @default 'keep-all'
      */
     dynamicKeyStrategy?: 'keep-all' | 'ignore'

@@ -52,7 +52,8 @@ export function treeShakingPlugin(
     const cwd = scanPatterns ? process.cwd() : projectRoot
     const files = await glob(patterns, {
       cwd,
-      ignore: ['**/node_modules/**'],
+      // Type declarations have no code, but can list all keys
+      ignore: ['**/node_modules/**', '**/*.d.{ts,mts,cts}'],
       expandDirectories: false,
       absolute: true
     })
@@ -71,7 +72,7 @@ export function treeShakingPlugin(
     for (const file of files) {
       try {
         const content = await fs.readFile(file, 'utf-8')
-        await analyzeFile(content, file, collector)
+        analyzeFile(content, file, collector)
       } catch (err) {
         debug(`failed to analyze file: ${file}`, err)
         failed.push(file)
@@ -85,20 +86,19 @@ export function treeShakingPlugin(
       return false
     }
 
+    const { usedKeys, dynamicFiles } = collector
     debug(
-      `scan complete: ${collector.usedKeys.size} used keys found, dynamic: ${collector.dynamicKeysDetected}`
+      `scan complete: ${usedKeys.size} possible keys found, dynamic: ${dynamicFiles.size} files`
     )
 
-    if (collector.dynamicKeysDetected) {
+    if (dynamicFiles.size > 0) {
       const strategy = treeShaking?.dynamicKeyStrategy || 'keep-all'
+      const [first] = dynamicFiles
+      const detected = `Tree-shaking: dynamic key usage detected in ${dynamicFiles.size} file(s), such as ${first}.`
       if (strategy === 'keep-all') {
-        warn(
-          'Tree-shaking: dynamic key usage detected. All keys will be preserved (dynamicKeyStrategy: keep-all).'
-        )
+        warn(`${detected} All keys will be preserved (dynamicKeyStrategy: keep-all).`)
       } else {
-        warn(
-          'Tree-shaking: dynamic key usage detected. Unused keys will still be removed (dynamicKeyStrategy: ignore).'
-        )
+        warn(`${detected} Unused keys will still be removed (dynamicKeyStrategy: ignore).`)
       }
     }
 

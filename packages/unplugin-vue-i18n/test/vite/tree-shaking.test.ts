@@ -131,6 +131,55 @@ describe('tree-shaking: standalone locale files', () => {
   })
 })
 
+describe('tree-shaking: keys that are not known', () => {
+  let root: string
+
+  beforeEach(() => {
+    root = fs.realpathSync(fs.mkdtempSync(join(os.tmpdir(), 'unplugin-vue-i18n-shaking-')))
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+
+  const bundle = async (template: string, treeShaking: Record<string, unknown> = {}) => {
+    const messages = { hello: '', menu: { home: '' }, status: { on: '', off: '' }, unused: '' }
+    fs.writeFileSync(join(root, 'en.json'), JSON.stringify(messages))
+    fs.writeFileSync(
+      join(root, 'App.vue'),
+      `<script setup>\nconst items = [{ label: 'menu.home' }]\n</script>\n<template>${template}</template>\n`
+    )
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { module } = await bundleAndRun('en.json', bundleVite, {
+      target: root,
+      include: [join(root, 'en.json')],
+      treeShaking: { scanPatterns: [join(root, '*.vue')], ...treeShaking }
+    })
+    return { keys: Object.keys(module), warnings: warn.mock.calls.flat().join(' ') }
+  }
+
+  test('keep all messages by default, and the warning has the file', async () => {
+    const { keys, warnings } = await bundle('{{ $t(`status.${status}`) }}')
+    expect(keys).toEqual(['hello', 'menu', 'status', 'unused'])
+    expect(warnings).toContain(`dynamic key usage detected in 1 file(s), such as ${root}/App.vue.`)
+  })
+
+  test('keep only what the sources have a string for with `ignore`', async () => {
+    const template = `{{ $t('hello') }} {{ $t(items[0].label) }} {{ $t(\`status.\${status}\`) }}`
+    const { keys } = await bundle(template, { dynamicKeyStrategy: 'ignore' })
+    expect(keys).toEqual(['hello', 'menu', 'status'])
+  })
+
+  test('are not in calls of other functions', async () => {
+    const { keys, warnings } = await bundle(
+      `<p @click="submit(form)">{{ $t('hello') }} {{ $d(date) }} {{ count(items) }}</p>`
+    )
+    expect(keys).toEqual(['hello', 'menu'])
+    expect(warnings).not.toContain('dynamic key usage')
+  })
+})
+
 describe('tree-shaking: development', () => {
   const file = resolve(__dirname, '../fixtures/locales/treeshaking-en.json')
   const options = {

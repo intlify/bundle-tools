@@ -11,23 +11,103 @@ describe('UsedKeysCollector', () => {
       expect(collector.shouldKeepKey('unused')).toBe(false)
     })
 
-    test('keeps parent object keys (prefix matching)', () => {
-      const collector = createUsedKeysCollector({ dynamicKeyStrategy: 'keep-all' })
-      collector.addKey('nav.home')
-      expect(collector.shouldKeepKey('nav')).toBe(true)
-      expect(collector.shouldKeepKey('nav.home')).toBe(true)
-      expect(collector.shouldKeepKey('nav.about')).toBe(false)
+    test('keeps an array if one of its items is used', () => {
+      const collector = createUsedKeysCollector({})
+      collector.addKey('list.0')
+      collector.addKey('pages[1].titles[0]')
+      collector.addKey('errors.404.tips.0')
+      expect(collector.shouldKeepKey('list')).toBe(true)
+      expect(collector.shouldKeepKey('pages')).toBe(true)
+      expect(collector.shouldKeepKey('errors.404.tips')).toBe(true)
+      expect(collector.shouldKeepKey('errors.404.title')).toBe(false)
+      expect(collector.shouldKeepKey('lists')).toBe(false)
     })
 
-    test('handles deeply nested prefixes', () => {
-      const collector = createUsedKeysCollector({ dynamicKeyStrategy: 'keep-all' })
-      collector.addKey('a.b.c.d')
-      expect(collector.shouldKeepKey('a')).toBe(true)
-      expect(collector.shouldKeepKey('a.b')).toBe(true)
-      expect(collector.shouldKeepKey('a.b.c')).toBe(true)
-      expect(collector.shouldKeepKey('a.b.c.d')).toBe(true)
-      expect(collector.shouldKeepKey('a.b.c.e')).toBe(false)
-      expect(collector.shouldKeepKey('a.x')).toBe(false)
+    test('takes a long string only as it is', () => {
+      const collector = createUsedKeysCollector({})
+      collector.addKey('1.5.25 '.repeat(1000))
+      expect(collector.usedKeys.size).toBe(1)
+    })
+
+    test('takes the other forms of a key', () => {
+      const collector = createUsedKeysCollector({})
+      collector.addKey('nav["home"].title')
+      collector.addKey("nav['two words']")
+      expect(collector.shouldKeepKey('nav.home.title')).toBe(true)
+      expect(collector.shouldKeepKey('nav.two words')).toBe(true)
+      expect(collector.shouldKeepKey('nav.home')).toBe(false)
+      // the messages can also have such a key
+      expect(collector.shouldKeepKey("nav['two words']")).toBe(true)
+    })
+
+    test('takes keys that are added after an answer', () => {
+      const collector = createUsedKeysCollector({})
+      expect(collector.shouldKeepKey('hello')).toBe(false)
+      collector.addKey('hello')
+      expect(collector.shouldKeepKey('hello')).toBe(true)
+      expect(collector.shouldKeepKey('nav.home')).toBe(false)
+      collector.addTree('nav')
+      expect(collector.shouldKeepKey('nav.home')).toBe(true)
+      expect(collector.shouldKeepKey('status.on')).toBe(false)
+      collector.addPattern(['status.', undefined])
+      expect(collector.shouldKeepKey('status.on')).toBe(true)
+    })
+  })
+
+  describe('addTree', () => {
+    test('keeps all keys below it', () => {
+      const collector = createUsedKeysCollector({})
+      collector.addTree('pages[0].nav')
+      expect(collector.shouldKeepKey('pages.0.nav')).toBe(true)
+      expect(collector.shouldKeepKey('pages.0.nav.home.title')).toBe(true)
+      expect(collector.shouldKeepKey('pages.0.navigation')).toBe(false)
+      expect(collector.shouldKeepKey('pages.0')).toBe(false)
+    })
+  })
+
+  describe('addPattern', () => {
+    const keep = (parts: (string | undefined)[], isKey?: boolean) => {
+      const collector = createUsedKeysCollector({})
+      collector.addPattern(parts, isKey)
+      const keys = ['status.on', 'status.list.on', 'status.list.off', 'page.status', 'status', 's+']
+      return keys.filter(key => collector.shouldKeepKey(key))
+    }
+
+    test('keeps the keys that match', () => {
+      const all = ['status.on', 'status.list.on', 'status.list.off', 'status']
+      expect(keep(['status.', undefined])).toEqual(all)
+      expect(keep(['status.', undefined, '.on'])).toEqual(['status.list.on', 'status'])
+      expect(keep(['status.', undefined, undefined, 'f'])).toEqual(['status.list.off'])
+    })
+
+    test('only takes one without a start if it is a key', () => {
+      expect(keep([undefined, '.status'])).toEqual([])
+      expect(keep([undefined, '.status'], true)).toEqual(['page.status'])
+      expect(keep([undefined], true)).toEqual([])
+      expect(keep([undefined, '.', undefined], true)).toEqual([])
+      expect(keep(['s', undefined])).toEqual([])
+      expect(keep(['s', undefined], true)).toContain('status.on')
+    })
+
+    test('takes brackets as they are, and as the name or the index of a key', () => {
+      const collector = createUsedKeysCollector({})
+      collector.addPattern(['Delete [', undefined, ']?'])
+      collector.addPattern(['lists[', undefined, ']'])
+      expect(collector.shouldKeepKey('Delete [name]?')).toBe(true)
+      expect(collector.shouldKeepKey('lists')).toBe(true)
+      expect(collector.shouldKeepKey('lists.a')).toBe(true)
+      expect(collector.shouldKeepKey('listsize')).toBe(false)
+    })
+
+    test('takes special characters as they are', () => {
+      expect(keep(['s+', undefined])).toEqual(['s+'])
+      expect(keep(['.*', undefined])).toEqual([])
+      expect(keep(['status.', undefined, '.o.'])).toEqual(['status'])
+      const collector = createUsedKeysCollector({ safelist: ['$app.**', 'Sure?', 'Hello ('] })
+      expect(collector.shouldKeepKey('$app.close.title')).toBe(true)
+      expect(collector.shouldKeepKey('Sure?')).toBe(true)
+      expect(collector.shouldKeepKey('Hello (')).toBe(true)
+      expect(collector.shouldKeepKey('Sur')).toBe(false)
     })
   })
 
@@ -35,7 +115,7 @@ describe('UsedKeysCollector', () => {
     test('keep-all: keeps all keys when dynamic detected', () => {
       const collector = createUsedKeysCollector({ dynamicKeyStrategy: 'keep-all' })
       collector.addKey('hello')
-      collector.markDynamic()
+      collector.markDynamic('src/page.vue')
       expect(collector.shouldKeepKey('anything')).toBe(true)
       expect(collector.shouldKeepKey('random.key')).toBe(true)
     })
@@ -51,7 +131,7 @@ describe('UsedKeysCollector', () => {
     test('ignore: continues filtering despite dynamic keys', () => {
       const collector = createUsedKeysCollector({ dynamicKeyStrategy: 'ignore' })
       collector.addKey('hello')
-      collector.markDynamic()
+      collector.markDynamic('src/page.vue')
       expect(collector.shouldKeepKey('hello')).toBe(true)
       expect(collector.shouldKeepKey('anything')).toBe(false)
     })
@@ -77,6 +157,12 @@ describe('UsedKeysCollector', () => {
       expect(collector.shouldKeepKey('validation.email')).toBe(true)
       expect(collector.shouldKeepKey('validation.email.required')).toBe(true)
       expect(collector.shouldKeepKey('random.key')).toBe(false)
+    })
+
+    test('keeps an array if its items match', () => {
+      const collector = createUsedKeysCollector({ safelist: ['faq.items.*'] })
+      expect(collector.shouldKeepKey('faq.items')).toBe(true)
+      expect(collector.shouldKeepKey('faq.title')).toBe(false)
     })
 
     test('keeps keys matching exact pattern', () => {

@@ -4,6 +4,7 @@ import createDebug from 'debug'
 import { resolveNamespace } from '../utils'
 import { warn } from '../utils/log'
 import { analyzeFile } from './key-analyzer'
+import { normalizePattern } from './options'
 
 import type { UnpluginOptions } from 'unplugin'
 import type { UsedKeysCollector } from './collector'
@@ -33,13 +34,19 @@ export function treeShakingPlugin(
 
     async buildStart() {
       const treeShaking = resolvedOptions.treeShaking
-      const patterns = treeShaking?.scanPatterns || [`${projectRoot}/src/**/*.{vue,ts,js,tsx,jsx}`]
+      const scanPatterns = treeShaking?.scanPatterns
+      // The patterns of the option are also used as they are, as `\` can be an escape in them. The normalized ones are
+      // for absolute patterns in a folder such as `app (1)`, and for the separators of Windows
+      const patterns = scanPatterns
+        ? [scanPatterns].flat().flatMap(item => [item, item.replace(/[^!].*/, normalizePattern)])
+        : ['src/**/*.{vue,ts,js,tsx,jsx}']
 
       debug('scanning patterns:', patterns)
 
-      // tinyglobby 0.2.16 takes its default `cwd` on import, so pass the current one
       const files = await glob(patterns, {
-        cwd: process.cwd(),
+        // The default pattern is relative to the project, as the name of its folder is not a pattern. For the option,
+        // pass the current folder, as tinyglobby 0.2.16 takes its default `cwd` on import
+        cwd: scanPatterns ? process.cwd() : projectRoot,
         ignore: ['**/node_modules/**'],
         expandDirectories: false,
         absolute: true

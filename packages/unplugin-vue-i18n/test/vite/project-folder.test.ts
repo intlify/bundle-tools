@@ -10,10 +10,11 @@ const cwd = process.cwd()
 const temp = fs.realpathSync.native(fs.mkdtempSync(join(os.tmpdir(), 'unplugin-vue-i18n-folder-')))
 const root = join(temp, '[old] app (1)')
 const files = {
-  'src/locales/en.json': '{ "hello": "hello {name}" }',
+  'src/locales/en.json': '{ "hello": "hello {name}", "unused": "unused" }',
   'src/locales/fr.yaml': "hello: 'bonjour {name}'\n",
   'src/locales/it.json5': "{ hello: 'ciao {name}' }",
-  'src/(shop)/de.yaml': "hello: 'hallo {name}'\n"
+  'src/(shop)/de.yaml': "hello: 'hallo {name}'\n",
+  'src/pages/[id].js': "t('hello')\n"
 }
 for (const [file, content] of Object.entries(files)) {
   fs.mkdirSync(join(root, dirname(file)), { recursive: true })
@@ -67,5 +68,15 @@ describe('a project in a folder with special characters in its name', () => {
       include: [resolve(root, include)]
     })
     expect(module).toMatchObject(COMPILED)
+  })
+
+  // without the sources, all messages would be removed
+  test.each([
+    { patterns: 'default', treeShaking: true },
+    { patterns: 'absolute', treeShaking: { scanPatterns: [resolve(root, 'src/**/*.js')] } },
+    { patterns: 'escaped', treeShaking: { scanPatterns: ['src/pages/\\[id\\].js'] } }
+  ])('keeps the messages that its sources use: $patterns patterns', async ({ treeShaking }) => {
+    const messages = await bundleMessages({ include: ['src/locales/en.json'], treeShaking })
+    expect(Object.keys(messages.en)).toEqual(['hello'])
   })
 })

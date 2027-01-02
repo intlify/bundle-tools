@@ -7,11 +7,11 @@ import type { PluginOptions, TreeShakingOptions } from '../types'
 import type { TranslationDirectiveResolveIndetifier } from '../vue'
 
 /**
- * Normalizes a pattern of `include` or `exclude`. If the current folder has characters in its name that are special
- * in a pattern, such as `/app (1)`, an absolute pattern is made relative to it, as `createFilter()` and `tinyglobby`
- * escape the name of the current folder for those only
+ * Normalizes a pattern of `include`, `exclude` or `scanPatterns`. If the current folder has characters in its name that
+ * are special in a pattern, such as `/app (1)`, an absolute pattern is made relative to it, as `createFilter()` and
+ * `tinyglobby` escape the name of the current folder for those only
  */
-function normalizePattern(item: string): string {
+export function normalizePattern(item: string): string {
   const pattern = normalize(item)
   const cwd = normalize(process.cwd())
   if (!isAbsolute(pattern) || escapePath(cwd) === cwd) return pattern

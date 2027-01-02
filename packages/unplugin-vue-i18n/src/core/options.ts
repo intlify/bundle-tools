@@ -1,12 +1,32 @@
 import { isArray, isBoolean, isString } from '@intlify/shared'
-import { normalize } from 'pathe'
+import { isAbsolute, normalize, relative } from 'pathe'
+import { escapePath } from 'tinyglobby'
 
 import type { PluginOptions, TreeShakingOptions } from '../types'
 import type { TranslationDirectiveResolveIndetifier } from '../vue'
 
+/**
+ * Normalizes a pattern of `include` or `exclude`. If the current folder has characters in its name that are special in a
+ * pattern, such as `/app (1)`, an absolute pattern is made relative to it, as `createFilter()` and `tinyglobby` escape the
+ * name of the current folder for those only
+ */
+function normalizePattern(item: string): string[] {
+  const pattern = normalize(item)
+  const cwd = normalize(process.cwd())
+  if (!isAbsolute(pattern) || escapePath(cwd) === cwd) return [pattern]
+
+  const path = relative(cwd, pattern)
+  // `createFilter()` does not resolve a pattern that starts with `**`
+  if (path.includes('*')) return [path.replace(/^\*\*/, './**')]
+
+  // Without `*`, this can also be the path of a file, such as those that Nuxt i18n passes. As in other folders, match it as
+  // it is, too. The characters are not escaped with `\`, as `createFilter()` reads it as a slash
+  return [path, path.replace(/[()[\]{}?|+]/g, '[$&]')]
+}
+
 function normalizeGlobOption(val: string | string[] | undefined) {
   if (!val) return undefined
-  return isString(val) ? [normalize(val)] : val.map(normalize)
+  return isString(val) ? normalizePattern(val) : val.flatMap(normalizePattern)
 }
 
 export function resolveOptions(options: PluginOptions) {

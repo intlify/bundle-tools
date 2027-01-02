@@ -1,5 +1,6 @@
 import { glob } from 'tinyglobby'
 import { promises as fs } from 'node:fs'
+import { isAbsolute, posix, sep } from 'node:path'
 import createDebug from 'debug'
 import { resolveNamespace } from '../utils'
 import { warn } from '../utils/log'
@@ -10,6 +11,18 @@ import type { UsedKeysCollector } from './collector'
 import type { ResolvedOptions } from './options'
 
 const debug = createDebug(resolveNamespace('tree-shaking'))
+
+/**
+ * Makes an absolute pattern relative to the current folder, as `tinyglobby` escapes the name of this folder for relative
+ * patterns only, such as `/app (1)`
+ */
+function toRelativePattern(pattern: string): string {
+  if (!isAbsolute(pattern)) return pattern
+  // On Windows, `path.resolve()` separates the folders with `\`. After a `/`, it is an escape
+  const path = pattern.replace(/^[^/]+/, folders => folders.replaceAll('\\', '/'))
+  // A name that starts with `!` does not leave out files
+  return posix.relative(process.cwd().replaceAll(sep, '/'), path).replace(/^!(?!\()/, '\\!')
+}
 
 export function treeShakingPlugin(
   resolvedOptions: ResolvedOptions,
@@ -33,13 +46,18 @@ export function treeShakingPlugin(
 
     async buildStart() {
       const treeShaking = resolvedOptions.treeShaking
-      const patterns = treeShaking?.scanPatterns || [`${projectRoot}/src/**/*.{vue,ts,js,tsx,jsx}`]
+      const scanPatterns = treeShaking?.scanPatterns
+      // A pattern that starts with `!` leaves out files
+      const patterns = scanPatterns
+        ? [scanPatterns].flat().map(item => item.replace(/[^!].*/, toRelativePattern))
+        : ['src/**/*.{vue,ts,js,tsx,jsx}']
 
       debug('scanning patterns:', patterns)
 
-      // tinyglobby 0.2.16 takes its default `cwd` on import, so pass the current one
       const files = await glob(patterns, {
-        cwd: process.cwd(),
+        // The default pattern is relative to the project. For the option, pass the current folder, as tinyglobby
+        // 0.2.16 takes its default `cwd` on import
+        cwd: scanPatterns ? process.cwd() : projectRoot,
         ignore: ['**/node_modules/**'],
         expandDirectories: false,
         absolute: true

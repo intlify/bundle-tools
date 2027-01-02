@@ -180,6 +180,22 @@ describe('tree-shaking: keys that are not known', () => {
   })
 })
 
+describe('tree-shaking: links between messages', () => {
+  const locales = resolve(__dirname, '../fixtures/locales-linked')
+  const bundle = (file: string, treeShaking: Record<string, unknown> = {}) =>
+    bundleAndRun(file, bundleVite, {
+      target: `${locales}/`,
+      include: [`${locales}/*.{json,yaml}`],
+      treeShaking: { scanPatterns: [join(locales, 'page.js')], ...treeShaking }
+    })
+
+  // `page.js` only uses `greeting`, which has a link to `menu.home`, and this one to `names.site` in the other file
+  test('keeps the messages that others link to, also in other files', async () => {
+    expect(Object.keys((await bundle('en.json')).module)).toEqual(['greeting', 'menu'])
+    expect(Object.keys((await bundle('names.yaml')).module)).toEqual(['names'])
+  })
+})
+
 describe('tree-shaking: development', () => {
   const file = resolve(__dirname, '../fixtures/locales/treeshaking-en.json')
   const options = {

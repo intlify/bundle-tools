@@ -43,7 +43,7 @@ const INTLIFY_BUNDLE_IMPORT_ID = '@intlify/unplugin-vue-i18n/messages'
 // Vite's `server.fs.strict: 'extended'` refuses ids that contain `:`, unless they start with `\0`.
 // Windows cannot open files with a NUL in their path (#595), but `load` always handles this id
 const VIRTUAL_PREFIX = '\0'
-const RE_RESOURCE_FORMAT = /\.(json5?|ya?ml|[c|m]?[j|t]s)$/
+export const RE_RESOURCE_FORMAT = /\.(json5?|ya?ml|[c|m]?[j|t]s)$/
 // the `messages` bundle leaves out the JS / TS files
 const RE_BUNDLED_FORMAT = /\.(?:json5?|ya?ml)$/
 const RE_SFC_I18N_CUSTOM_BLOCK = /\?vue&type=i18n/
@@ -427,21 +427,7 @@ export function resourcePlugin(
           return result(HMR_CLIENT_CODE)
         }
         if (INTLIFY_BUNDLE_IMPORT_ID === getVirtualId(id, meta.framework) && include) {
-          let resourcePaths = [] as string[]
-          for (const inc of include) {
-            // tinyglobby 0.2.16 takes its default `cwd` on import, so pass the current one. Leave
-            // out what `exclude` matches, as the transform filter does
-            const paths = await glob(inc, {
-              cwd: process.cwd(),
-              expandDirectories: false,
-              absolute: true,
-              ignore: exclude
-            })
-            resourcePaths = [...resourcePaths, ...paths.sort(compareResourcePaths)]
-          }
-          resourcePaths = resourcePaths.filter(
-            (el, pos) => resourcePaths.indexOf(el) === pos && isBundledLocale(el)
-          )
+          const resourcePaths = (await findResources(include, exclude)).filter(isBundledLocale)
           // Say why the bundle is empty, for example because of a typo in `include`
           if (!resourcePaths.some(path => RE_RESOURCE_FORMAT.test(path))) {
             const names = onlyLocales.length ? '`include` and `onlyLocales`' : '`include`'
@@ -767,6 +753,22 @@ function compareResourcePaths(a: string, b: string): number {
     return namesA.length - namesB.length
   }
   return namesA[i] < namesB[i] ? -1 : 1
+}
+
+/** Finds the files that `include` matches, without those that `exclude` matches, as the transform filter does */
+export async function findResources(include: string[], exclude?: string[]): Promise<string[]> {
+  const resources = new Set<string>()
+  for (const inc of include) {
+    const paths = await glob(inc, {
+      // tinyglobby 0.2.16 takes its default `cwd` on import
+      cwd: process.cwd(),
+      expandDirectories: false,
+      absolute: true,
+      ignore: exclude
+    })
+    for (const path of paths.sort(compareResourcePaths)) resources.add(path)
+  }
+  return [...resources]
 }
 
 async function generateBundleResources(

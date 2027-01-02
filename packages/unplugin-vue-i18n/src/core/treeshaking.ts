@@ -4,7 +4,8 @@ import { isAbsolute, posix, sep } from 'node:path'
 import createDebug from 'debug'
 import { resolveNamespace } from '../utils'
 import { warn } from '../utils/log'
-import { analyzeFile } from './key-analyzer'
+import { analyzeFile, analyzeLinks } from './key-analyzer'
+import { findResources, RE_RESOURCE_FORMAT } from './resource'
 
 import type { UnpluginOptions } from 'unplugin'
 import type { UsedKeysCollector } from './collector'
@@ -69,19 +70,24 @@ export function treeShakingPlugin(
     }
 
     const failed: string[] = []
-    for (const file of files) {
+    const analyze = async (file: string, analyzeContent: typeof analyzeFile) => {
       try {
-        const content = await fs.readFile(file, 'utf-8')
-        analyzeFile(content, file, collector)
+        analyzeContent(await fs.readFile(file, 'utf-8'), file, collector)
       } catch (err) {
         debug(`failed to analyze file: ${file}`, err)
         failed.push(file)
       }
     }
+    for (const file of files) await analyze(file, analyzeFile)
+    // The messages can use others, too: `@:menu.home`
+    const { include = [], exclude } = resolvedOptions
+    for (const file of await findResources(include, exclude)) {
+      if (RE_RESOURCE_FORMAT.test(file)) await analyze(file, analyzeLinks)
+    }
     // The keys of these files are not known
     if (failed.length > 0) {
       warn(
-        `Tree-shaking: failed to analyze ${failed.length} source file(s), such as ${failed[0]}. All keys will be preserved.`
+        `Tree-shaking: failed to analyze ${failed.length} file(s), such as ${failed[0]}. All keys will be preserved.`
       )
       return false
     }

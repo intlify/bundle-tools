@@ -304,6 +304,7 @@ The following keys are kept:
 - Keys that are passed to `t()`, `tc()`, `te()` (also `$t()`, `$tc()`, `$te()`), to the `v-t` directive, or to `keypath` of the `<i18n-t>` component. `tm()` keeps all keys below its key
 - Keys that are in your source files as a string, because they can reach `t()` through a variable. For example, `'menu.home'` in `const items = [{ label: 'menu.home' }]`. If the string has a dot, all keys below it are kept, too. This also goes for a key in a longer string, such as `'$t:menu.home'`
 - Keys that match a string that your source files put together, if it starts with a fixed text of at least 2 characters. For example, `` `error.${code}` `` and `'error.' + code` keep all keys that start with `error.`
+- Keys that other messages link to, such as `menu.home` in `@:menu.home`. This is for the messages in `<i18n>` blocks and in the files of `include`
 - Keys that match `safelist`
 
 Files in other formats, such as a JSON file with the titles of a menu, can also be in `scanPatterns`. The words and the quoted strings in them are taken as keys.
@@ -325,7 +326,6 @@ A key that is only known at runtime, such as in `t(variable)` or ``t(`error.${co
 > - With `dynamicKeyStrategy: 'ignore'`, keys that are not in your source files, such as those that come from a server
 > - Dynamic keys of a function that gets `t()` under another name, such as `translate` in `const getColumns = translate => [translate(variable)]`, which is called with `getColumns(t)`
 > - Keys that are only used in `node_modules`
-> - Keys that are only used in linked messages, such as `@:menu.home`
 > - Keys of messages that are read without these functions, such as with `getLocaleMessage('en').menu.home`
 
 ## 📦 Automatic bundling

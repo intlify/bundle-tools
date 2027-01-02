@@ -28,6 +28,9 @@ const RE_TEXT_CALL =
 const RE_TEXT_CALLBACK = /\.(\w+)\(\s*(?:[\w$]+\??\.)*([\w$]+)\s*[,)]/g
 // an object with the props of `<i18n-t>`
 const RE_TEXT_PROPS = /(?:i18n-t|[iI]18nT|[Tt]ranslation)[\s(][\s\S]*?[\s(]v-bind\s*=/
+// a link to another message: `@:menu.home`, `@.lower:menu.home` and `@:{'two words'}`. The groups are the text in braces, and
+// the key without them
+const RE_LINK = /@(?:\.[^\s:@|{}()]+)?:(?:\{([^{}]*)\}|([^\s{}()@|"'`\\]+))/g
 // the other nodes of TypeScript are types
 const RE_TS_WITH_CODE =
   /^TS(?:(?:As|Satisfies|NonNull|Instantiation)Expression|TypeAssertion|Enum\w*|Module\w*|ExportAssignment|ParameterProperty)$/
@@ -98,7 +101,8 @@ export function analyzeFile(content: string, file: string, collector: UsedKeysCo
 
     // such as the title of a page in a `<route>` block
     for (const block of customBlocks) {
-      if (block.type !== 'i18n') addStrings(block.content)
+      if (block.type === 'i18n') analyzeLinks(block.content, file, collector)
+      else addStrings(block.content)
     }
   }
 
@@ -349,6 +353,8 @@ export function analyzeFile(content: string, file: string, collector: UsedKeysCo
 
   function addKeysInString(text: string): void {
     for (const [key] of text.matchAll(RE_KEY_IN_STRING)) collector.addKey(key)
+    // the string can be a message
+    analyzeLinks(text, file, collector)
   }
 
   function addParts(parts: (string | undefined)[]): void {
@@ -389,6 +395,21 @@ export function analyzeFile(content: string, file: string, collector: UsedKeysCo
     // look ahead, as a quote can also be the start of the next text
     for (const [, , quoted] of text.matchAll(/(?=(["'`])(.+?)\1)/g)) collector.addKey(quoted)
     for (const [word] of text.matchAll(/[^\s"'`,;:(){}<>[\]=]+/g)) collector.addKey(word)
+  }
+}
+
+/** Finds the keys that the messages in a text link to, and adds them to the collector */
+export function analyzeLinks(text: string, file: string, collector: UsedKeysCollector): void {
+  // a JSON file can have `\u30e1` for a character that is not ASCII
+  const content = text.replace(/\\u([\da-f]{4})/gi, (_, code) =>
+    String.fromCharCode(parseInt(code, 16))
+  )
+  for (const [, braces, name] of content.matchAll(RE_LINK)) {
+    // the file can escape the quotes of `{'two words'}`, and have a comma after the message
+    const key = name ? name.replace(/,$/, '') : /'+([^'\\]+)/.exec(braces)?.[1]
+    if (key) collector.addKey(key)
+    // `@:{name}` is only known when the app runs
+    else collector.markDynamic(file)
   }
 }
 

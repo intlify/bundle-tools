@@ -1,5 +1,5 @@
 import { createUsedKeysCollector } from '../src/core/collector'
-import { analyzeFile } from '../src/core/key-analyzer'
+import { analyzeFile, analyzeLinks } from '../src/core/key-analyzer'
 
 function analyze(content: string, file: string) {
   const collector = createUsedKeysCollector({ dynamicKeyStrategy: 'ignore' })
@@ -388,6 +388,49 @@ describe('other names of the functions', () => {
     'export function animate(t: number) { state.time = t }'
   ])('not in: %s', content => {
     expect(analyze(content, 'src/i18n.ts').isDynamic).toBe(false)
+  })
+})
+
+describe('links between messages', () => {
+  function analyzeLocale(content: string) {
+    const collector = createUsedKeysCollector({ dynamicKeyStrategy: 'ignore' })
+    analyzeLinks(content, 'src/locales/en.json', collector)
+    const keys = ['menu.home', 'two words', 'menu', 'メニ.home', 'other'].filter(key =>
+      collector.shouldKeepKey(key)
+    )
+    return { keys, isDynamic: collector.dynamicFiles.size > 0 }
+  }
+
+  test.each([
+    ['{ "a": "See @:menu.home" }', ['menu.home']],
+    ['{ "a": "@.lower:menu.home" }', ['menu.home']],
+    [`{ "a": "@:{'two words'}" }`, ['two words']],
+    ['{ "a": "one @:menu.home|two @:{\'two words\'}" }', ['menu.home', 'two words']],
+    ['{ "a": "(@:menu.home)" }', ['menu.home']],
+    ['a: See @:menu.home\nb: other', ['menu.home']],
+    ['{ a: @:menu.home, b: other }', ['menu.home']],
+    [`a: '@:{''two words''}'`, ['two words']],
+    [`export default { a: '@:{\\'two words\\'}' }`, ['two words']],
+    ['{"a":"@:menu.home","b":"other"}', ['menu.home']],
+    [String.raw`{ "a": "See @:\u30e1\u30cb.home" }`, ['メニ.home']],
+    ['{ "a": "mail@example.com", "b": "at @ other: now" }', []]
+  ])('%s', (content, used) => {
+    expect(analyzeLocale(content)).toEqual({ keys: used, isDynamic: false })
+  })
+
+  test.each(['{ "a": "@:{key}" }', '{ "a": "@.lower:{0}" }'])(
+    'only known when the app runs: %s',
+    content => {
+      expect(analyzeLocale(content).isDynamic).toBe(true)
+    }
+  )
+
+  test.each([
+    `<i18n>{ "en": { "a": "@:menu" } }</i18n>`,
+    `<i18n global lang="yaml">\nen:\n  a: See @:menu\n</i18n>`,
+    `<script>i18n.global.mergeLocaleMessage('en', { a: 'See @:menu' })</script>`
+  ])('in a component: %s', content => {
+    expect(analyze(content, 'src/page.vue').keeps('menu', 'menu.home', 'other')).toEqual(['menu'])
   })
 })
 

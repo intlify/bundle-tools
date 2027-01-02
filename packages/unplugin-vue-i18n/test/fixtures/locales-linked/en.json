@@ -1,0 +1,5 @@
+{
+  "greeting": "Welcome to @:menu.home",
+  "menu": { "home": "the start of @.upper:{'names.site'}" },
+  "unused": "unused"
+}

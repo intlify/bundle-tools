@@ -277,6 +277,29 @@ describe('strings', () => {
     }
   )
 
+  test.each([
+    { file: 'page.js', content: `t('title')`, isSure: true },
+    { file: 'page.js', content: `const name = 'title'`, isSure: false },
+    { file: 'page.vue', content: `<template>{{ $t('title') }}</template>`, isSure: true },
+    { file: 'page.vue', content: `<template><p class="title" /></template>`, isSure: false },
+    {
+      file: 'page.vue',
+      content: `<template lang="pug">\np {{ $t('title') }}\n</template>`,
+      isSure: true
+    },
+    {
+      file: 'page.vue',
+      content: `<template lang="pug">\np(class="title")\n</template>`,
+      isSure: false
+    }
+  ])('are keys for sure only in calls: $content', ({ file, content, isSure }) => {
+    const collector = createUsedKeysCollector({ dynamicKeyStrategy: 'ignore' })
+    analyzeFile(content, file, collector)
+    // without a key that is sure, the filter does not know what this file is for
+    collector.createFilter('en.json', { title: 'Title' })
+    expect(collector.unknownFiles.size).toBe(isSure ? 0 : 1)
+  })
+
   test('are no keys in an `<i18n>` block', () => {
     const block = '<i18n>{ "en": { "nav.home": "nav.about" } }</i18n>'
     expect(analyze(block, 'src/page.vue').keeps('nav.home', 'nav.about')).toEqual([])

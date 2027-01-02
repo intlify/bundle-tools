@@ -2,9 +2,22 @@ import vue from '@vitejs/plugin-vue'
 import fs from 'node:fs'
 import os from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { build as build6, createServer as createServer6 } from 'rollup-vite'
-import { build as build8, createServer as createServer8 } from 'vite'
-import { build as build7, createServer as createServer7 } from 'vite7'
+import { compileFunction } from 'node:vm'
+import {
+  build as build6,
+  createBuilder as createBuilder6,
+  createServer as createServer6
+} from 'rollup-vite'
+import {
+  build as build8,
+  createBuilder as createBuilder8,
+  createServer as createServer8
+} from 'vite'
+import {
+  build as build7,
+  createBuilder as createBuilder7,
+  createServer as createServer7
+} from 'vite7'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import vueI18n from '../../src/vite'
 import { bundleAndRun, bundleVite } from '../utils'
@@ -20,6 +33,12 @@ const BUILDS = {
   vite7: build7,
   vite8: build8
 } as unknown as Record<string, typeof build8>
+
+const CREATE_BUILDERS = {
+  vite6: createBuilder6,
+  vite7: createBuilder7,
+  vite8: createBuilder8
+} as unknown as Record<string, typeof createBuilder8>
 
 async function waitFor(check: () => boolean, timeout: number): Promise<boolean> {
   const end = Date.now() + timeout
@@ -198,6 +217,115 @@ describe('tree-shaking: links between messages', () => {
   })
 })
 
+describe('tree-shaking: files with a part of the messages, or with all locales', () => {
+  const cwd = process.cwd()
+  let root: string
+
+  function write(files: Record<string, string>) {
+    for (const [file, content] of Object.entries(files)) {
+      fs.mkdirSync(dirname(join(root, file)), { recursive: true })
+      fs.writeFileSync(join(root, file), content)
+    }
+  }
+
+  beforeEach(() => {
+    const temp = fs.realpathSync(fs.mkdtempSync(join(os.tmpdir(), 'unplugin-vue-i18n-shaking-')))
+    // the folders above the project say nothing about its files
+    root = join(temp, 'about')
+    fs.mkdirSync(root)
+    process.chdir(root)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    process.chdir(cwd)
+    fs.rmSync(dirname(root), { recursive: true, force: true })
+  })
+
+  test('takes what is before the keys from the path of the file', async () => {
+    write({
+      'src/main.js': `export const use = ({ t, tm }) => [
+  t('common.save'), t('home.title'), t(\`errors.http_\${code}\`), tm('menu'), t('about.title')
+]
+export const files = import.meta.glob('./**/*.{json,yaml}', { eager: true, import: 'default' })
+`,
+      'src/locales/en/common.json': '{ "save": "", "unused": "" }',
+      'src/locales/en/menu.yaml': 'open: ""\nclose: ""\n',
+      'src/locales/errors.json':
+        '{ "en": { "http_404": "", "other": "" }, "ja": { "http_404": "" } }',
+      'src/Home/en.json': '{ "title": "", "unused": "" }',
+      // the app uses these as `about`
+      'src/locales/en/texts.json': '{ "title": "", "unused": "" }'
+    })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const result = await BUILDS[process.env.TEST_VITE_TYPE || 'vite8']({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [
+        vue(),
+        vueI18n({
+          include: [join(root, 'src/**/*.{json,yaml}')],
+          treeShaking: { dynamicKeyStrategy: 'ignore' }
+        })
+      ],
+      build: { write: false, minify: false, lib: { entry: 'src/main.js', formats: ['cjs'] } }
+    })
+    const [{ code }] = (result as { output: { code: string }[] }[])[0].output
+    const module = {} as { files: Record<string, Record<string, object>> }
+    compileFunction(code, ['exports'])(module)
+
+    const { 'src/locales/errors.json': { en, ja } = {}, ...others } = Object.fromEntries(
+      Object.entries(module.files).map(([file, messages]) => [file.replace('./', 'src/'), messages])
+    )
+    expect([en, ja].map(messages => Object.keys(messages))).toEqual([['http_404'], ['http_404']])
+    expect(
+      Object.fromEntries(Object.entries(others).map(([file, all]) => [file, Object.keys(all)]))
+    ).toEqual({
+      'src/locales/en/common.json': ['save'],
+      'src/locales/en/menu.yaml': ['open', 'close'],
+      'src/Home/en.json': ['title'],
+      'src/locales/en/texts.json': ['title', 'unused']
+    })
+    expect(warn.mock.calls.flat().join(' ')).toContain(
+      `cannot tell which messages of 1 locale file(s) are used, such as ${root}/src/locales/en/texts.json.`
+    )
+  })
+
+  test('warns if the environments are built at the same time', async () => {
+    write({
+      'src/main.js':
+        "import messages from './texts.json'\nexport const use = t => [messages, t('common.save')]\n",
+      'src/texts.json': '{ "title": "" }'
+    })
+    const wait = (time: number) => new Promise<void>(resolve => setTimeout(resolve, time))
+    // the scan that starts first ends last, and both builds end after it
+    const { readFile } = fs.promises
+    let reads = 0
+    vi.spyOn(fs.promises, 'readFile').mockImplementation(async (...args) => {
+      if (reads++ === 0) await wait(200)
+      return readFile(...args)
+    })
+    const slow = { name: 'slow', load: (id: string) => (/main/.test(id) ? wait(500) : undefined) }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const input = join(root, 'src/main.js')
+    const builder = await CREATE_BUILDERS[process.env.TEST_VITE_TYPE || 'vite8']({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [slow, vue(), vueI18n({ include: [join(root, 'src/*.json')], treeShaking: true })],
+      build: { write: false },
+      builder: { sharedConfigBuild: true, sharedPlugins: true },
+      environments: {
+        client: { build: { rollupOptions: { input } } },
+        ssr: { build: { ssr: true, rollupOptions: { input } } }
+      }
+    })
+    await Promise.all(Object.values(builder.environments).map(item => builder.build(item)))
+    expect(warn.mock.calls.flat().join(' ')).toContain('cannot tell which messages of 1 locale')
+  })
+})
+
 describe('tree-shaking: development', () => {
   const file = resolve(__dirname, '../fixtures/locales/treeshaking-en.json')
   const options = {
@@ -305,7 +433,7 @@ export * from './page.js'
 
   // Rollup (Vite 6 and 7) takes the result of a module whose code has not changed from its cache, but the messages
   // of a locale file and of a block also depend on the sources
-  test('has the messages for a new use after a rebuild', { timeout: 60_000 }, async () => {
+  test('has the messages in use after each rebuild', { timeout: 60_000 }, async () => {
     type Event = { code: string; result?: { close: () => unknown } }
     type Watcher = {
       on: (name: 'event', listener: (event: Event) => void) => void
@@ -356,20 +484,26 @@ export * from './page.js'
       }
       return true
     }
+    const edit = async (content: string) => {
+      // the watcher can miss an edit that comes right after the build, so write the file until it notices
+      const before = builds
+      for (let i = 0; i < 20 && builds === before; i++) {
+        write('src/page.js', content)
+        await waitFor(() => builds > before, 1000)
+      }
+      return built(before + 1)
+    }
     try {
       expect(await built(1)).toBe(true)
       expect(output()).toContain('FILE-HELLO')
       expect(output()).toContain('BLOCK-HELLO')
       expect(output()).not.toContain('BYE')
-      // the watcher can miss an edit that comes right after the build, so write the file until it notices
-      const before = builds
-      for (let i = 0; i < 20 && builds === before; i++) {
-        write('src/page.js', "export const page = t => t('hello') + t('bye')\n")
-        await waitFor(() => builds > before, 1000)
-      }
-      expect(await built(before + 1)).toBe(true)
+      expect(await edit("export const page = t => t('hello') + t('bye')\n")).toBe(true)
       expect(output()).toContain('FILE-BYE')
       expect(output()).toContain('BLOCK-BYE')
+      // the keys of an earlier build are not in use any more
+      expect(await edit("export const page = t => t('hello')\n")).toBe(true)
+      expect(output()).not.toContain('BYE')
       // The plugin only answers for its own modules. Rolldown (Vite 8) has no such cache, and asks no plugin
       const isAsked = (file: string) => asked.some(id => id.endsWith(file))
       expect([isAsked('src/main.js'), isAsked('en.json')]).toEqual([type !== 'vite8', false])
@@ -384,7 +518,9 @@ describe('tree-shaking: SFC custom blocks', () => {
     // Scan treeshaking.vue which uses $t('hello') to determine used keys
     const { module } = await bundleAndRun('treeshaking-global.vue', bundleVite, {
       treeShaking: {
-        scanPatterns: [resolve(__dirname, '../fixtures/treeshaking.vue')]
+        scanPatterns: [resolve(__dirname, '../fixtures/treeshaking.vue')],
+        // not the message `other` of the block
+        safelist: ['page.other']
       }
     })
     // global blocks use __i18nGlobal, not __i18n

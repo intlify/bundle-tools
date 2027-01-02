@@ -51,6 +51,16 @@ describe('filterMessageKeys', () => {
     expect(result).toEqual({ errors: ['E001', 'E002'] })
   })
 
+  test('the filter also gets all messages', () => {
+    const messages = { hello: 'hello!', nav: { home: 'Home' } }
+    const shouldKeep = vi.fn(() => true)
+    filterMessageKeys(messages, shouldKeep)
+    expect(shouldKeep.mock.calls).toEqual([
+      ['hello', messages],
+      ['nav.home', messages]
+    ])
+  })
+
   test('sibling keys: keeps only matching siblings', () => {
     const messages = {
       nav: { home: 'Home', about: 'About' },

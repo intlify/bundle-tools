@@ -96,6 +96,17 @@ describe('tree-shaking', () => {
     expect((await build()).cached).toEqual(['ja.js'])
   })
 
+  // the messages of the bundle and of a block have their whole keys
+  test('takes what is before the keys from the path of an imported file', async () => {
+    write('src/locales/en/common.json', '{ "bye": "bye", "unused": "unused" }')
+    write(
+      'src/main.js',
+      fs.readFileSync(join(root, 'src/main.js'), 'utf8').replace('en.json', 'en/common.json')
+    )
+    write('src/page.js', "export const page = t => t('hello') + t('common.bye')\n")
+    expect(await build()).toMatchObject({ bundle: ['hello'], file: ['bye'] })
+  })
+
   const all = ['hello', 'bye', 'unused']
 
   test('keeps all messages in development', async () => {

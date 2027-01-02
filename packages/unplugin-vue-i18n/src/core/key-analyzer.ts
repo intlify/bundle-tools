@@ -311,6 +311,7 @@ export function analyzeFile(
     const text = node && getText(node)
     if (text !== undefined) {
       if (isTree) collector.addTree(text)
+      else collector.addKey(text, true)
     } else if (node?.type === 'ConditionalExpression') {
       readKey(node.consequent, isTree)
       readKey(node.alternate, isTree)
@@ -419,6 +420,7 @@ export function analyzeFile(
     for (const [, name, , key, , literal] of getCallsInText(text)) {
       const known = key ?? literal
       if (known === undefined) markDynamic()
+      else collector.addKey(known, true)
       if (isTreeFunction(name)) collector.addTree(known)
     }
     // `keys.map(t)`

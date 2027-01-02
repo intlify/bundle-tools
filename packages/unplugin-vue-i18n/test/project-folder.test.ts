@@ -13,6 +13,8 @@ fs.mkdirSync(join(root, 'src/locales'), { recursive: true })
 fs.writeFileSync(join(root, 'src/locales/en.json'), '{ "hello": "hello {name}" }')
 fs.writeFileSync(join(root, 'src/locales/fr.yaml'), "hello: 'bonjour {name}'\n")
 fs.writeFileSync(join(root, 'src/locales/it.json5'), "{ hello: 'ciao {name}' }")
+fs.mkdirSync(join(root, 'src/(shop)+[id]'))
+fs.writeFileSync(join(root, 'src/(shop)+[id]/de.yaml'), "hello: 'hallo {name}'\n")
 fs.mkdirSync(join(root, 'node_modules/dep'), { recursive: true })
 fs.writeFileSync(join(root, 'node_modules/dep/en.json'), '{ "bye": "bye {name}" }')
 process.chdir(root)
@@ -60,6 +62,21 @@ describe('a project in a folder with special characters in its name', () => {
     })
     expect(module).toMatchObject(COMPILED)
   })
+
+  // Nuxt i18n passes the paths of the files. They are not patterns, also if they have special characters
+  test.each(['src/locales/fr.yaml', 'src/(shop)+[id]/de.yaml'])(
+    'finds a file by its path: %s',
+    async file => {
+      const include = [resolve(root, file)]
+      const messages = await bundleMessages({ include })
+      expect(Object.values(messages.module)).toMatchObject([COMPILED])
+      const imported = await bundleAndRun(file, getCurrentTestBundler(), { target: root, include })
+      expect(imported.module).toMatchObject(COMPILED)
+
+      const others = await bundleMessages({ include: [resolve(root, 'src/**')], exclude: include })
+      expect(Object.keys(others.module)).toHaveLength(3)
+    }
+  )
 
   test('leaves a file outside the folder to the bundler', async () => {
     const { module } = await bundleAndRun('ja.json', getCurrentTestBundler(), {

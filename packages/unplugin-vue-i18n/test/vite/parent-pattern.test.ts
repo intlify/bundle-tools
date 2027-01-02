@@ -27,7 +27,7 @@ const getLocales = async (options: Record<string, unknown>) =>
   Object.keys(await getMessages(options)).sort()
 
 // In a monorepo, a pattern can go up from the current folder and come back into it through a wildcard (#858)
-describe.each(['app', 'app (1)'])('patterns above the current folder `%s`', name => {
+describe.each(['app', 'app (1)', '!app'])('patterns above the current folder `%s`', name => {
   const packages = join(temp, `monorepo of ${name}`, 'packages')
   const root = join(packages, name)
   // as they are, and as `path.resolve()` makes them
@@ -40,7 +40,16 @@ describe.each(['app', 'app (1)'])('patterns above the current folder `%s`', name
       [`${name}/src/locales/fr.json`]: locale,
       'ui/src/locales/de.json': locale,
       'ui/src/locales/ja.json': locale,
-      [`${name}/keys.json`]: '{ "app": "", "ui": "", "test": "", "dep": "", "type": "" }',
+      '!lib/locales/it.json': locale,
+      '!lib/index.js': "t('lib')",
+      [`${name}/keys.json`]: JSON.stringify({
+        app: '',
+        ui: '',
+        lib: '',
+        test: '',
+        dep: '',
+        type: ''
+      }),
       [`${name}/src/page.js`]: "t('app')",
       [`${name}/src/page.spec.js`]: "t('test')",
       [`${name}/src/node_modules/dep/index.js`]: "t('dep')",
@@ -60,7 +69,8 @@ describe.each(['app', 'app (1)'])('patterns above the current folder `%s`', name
   test.each([
     '../*/src/locales/*.json',
     '../**/src/locales/*.json',
-    '../{app*,ui}/src/locales/*.json',
+    '../{*app*,ui}/src/locales/*.json',
+    '../{*app*/src,ui/src}/locales/*.json',
     '../../*/*/src/locales/*.json'
   ])('has the messages of `include`: %s', async pattern => {
     for (const include of forms(pattern)) {
@@ -73,7 +83,13 @@ describe.each(['app', 'app (1)'])('patterns above the current folder `%s`', name
     ['src/locales/*.json', join(parse(temp).root, '**/locales/fr.json'), ['en']],
     ['../*/src/locales/*.json', '../*/src/locales/{fr,ja}.json', ['de', 'en']],
     ['../*/src/locales/*.json', 'src/locales/fr.json', ['de', 'en', 'ja']],
-    ['../../*/*/src/locales/*.json', '../*/src/locales/{fr,ja}.json', ['de', 'en']]
+    ['../../*/*/src/locales/*.json', '../*/src/locales/{fr,ja}.json', ['de', 'en']],
+    // the name of a folder can start with `!`
+    ['../!lib/locales/*.json', '../*/src/**', ['it']],
+    ['src/locales/*.json', '../!lib/**/*.json', ['en', 'fr']],
+    // a folder is not a file
+    ['../*/src/locales/*.json', '../', ['de', 'en', 'fr', 'ja']],
+    ['src/locales/*.json', '../', ['en', 'fr']]
   ])('has the messages of `include` %s without `exclude` %s', async (pattern, other, locales) => {
     for (const include of forms(pattern)) {
       for (const exclude of forms(other)) {
@@ -83,10 +99,32 @@ describe.each(['app', 'app (1)'])('patterns above the current folder `%s`', name
   })
 
   test.each([
+    { include: ['../*/src/locales/*.json', 'src/locales/*.json'], last: 'app' },
+    { include: ['src/locales/*.json', '../*/src/locales/*.json'], last: 'ui' }
+  ])('merges the files in the order of $include', async ({ include, last }) => {
+    for (const folder of [name, 'ui']) {
+      const content = `{ "folder": "${folder === name ? 'app' : 'ui'}" }`
+      fs.writeFileSync(join(packages, folder, 'src/locales/pt.json'), content)
+    }
+    try {
+      for (const patterns of [include, include.map(item => resolve(root, item))]) {
+        const messages = await getMessages({ include: patterns })
+        expect(JSON.stringify(messages.pt.folder)).toContain(last)
+      }
+    } finally {
+      for (const folder of [name, 'ui']) fs.rmSync(join(packages, folder, 'src/locales/pt.json'))
+    }
+  })
+
+  test.each([
     { patterns: ['../*/src/**/*.{js,ts}'], keys: ['app', 'ui', 'test'] },
     { patterns: ['../**/src/**/*.{js,ts}'], keys: ['app', 'ui', 'test'] },
     { patterns: ['../*/src/**/*.js', '!../*/src/*.spec.js'], keys: ['app', 'ui'] },
+    { patterns: ['../{*app*/src,ui/src}/*.js'], keys: ['app', 'ui', 'test'] },
     { patterns: ['src/**/*.js', '!../*/src/*.spec.js'], keys: ['app'] },
+    { patterns: ['src/*.js', '../!lib/**/*.js'], keys: ['app', 'lib', 'test'] },
+    { patterns: ['src/*.js', '../*/src/node_modules/dep/*.js'], keys: ['app', 'test', 'dep'] },
+    { patterns: ['src/*.js', '../'], keys: ['app', 'test'] },
     // a group, and not an exclusion
     { patterns: ['!(ui)/**/*.js'], keys: ['app', 'test'] }
   ])('keeps the messages that the sources of $patterns use', async ({ patterns, keys }) => {

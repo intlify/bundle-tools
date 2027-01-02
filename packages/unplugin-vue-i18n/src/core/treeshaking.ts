@@ -2,7 +2,7 @@ import { escapePath } from 'tinyglobby'
 import { promises as fs } from 'node:fs'
 import { isAbsolute, posix, sep } from 'node:path'
 import createDebug from 'debug'
-import { getBaseDir, resolveNamespace, search, warn } from '../utils'
+import { getBaseDir, RE_EXCLUSION, resolveNamespace, search, warn } from '../utils'
 import { analyzeFile } from './key-analyzer'
 import { findResources, RE_RESOURCE_FORMAT } from './resource'
 
@@ -12,8 +12,6 @@ import type { ResolvedOptions } from './options'
 
 const debug = createDebug(resolveNamespace('tree-shaking'))
 
-// A pattern that starts with `!` leaves out files, but `!(a|b)` is a group
-const RE_EXCLUSION = /^!(?!\()/
 // Type declarations have no code, but can list all keys
 const IGNORED_FILES = ['**/node_modules/**', '**/*.d.{ts,mts,cts}']
 
@@ -57,9 +55,13 @@ export function treeShakingPlugin(
     const files = new Set<string>()
     for (const pattern of patterns) {
       if (RE_EXCLUSION.test(pattern)) continue
-      // `**` only goes through the current folder, and the pattern can start above it
-      const ignored = IGNORED_FILES.flatMap(item => [item, posix.join(getBaseDir(pattern), item)])
-      for (const file of await search(pattern, [...exclusions, ...ignored], cwd)) files.add(file)
+      const ignored = [...exclusions, ...IGNORED_FILES]
+      // `**` only goes through the current folder, and the pattern can start above it. There, it can ask for files in
+      // `node_modules`, such as `../*/node_modules/ui/src/*.js`
+      if (!pattern.includes('node_modules')) {
+        ignored.push(...IGNORED_FILES.map(item => posix.join(getBaseDir(pattern), item)))
+      }
+      for (const file of await search(pattern, ignored, cwd)) files.add(file)
     }
 
     debug(`found ${files.size} source files to scan`)

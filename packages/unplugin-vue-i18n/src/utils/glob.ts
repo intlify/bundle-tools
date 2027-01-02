@@ -1,13 +1,22 @@
-import { isAbsolute, resolve } from 'node:path'
+import { isAbsolute, posix, relative, resolve } from 'node:path'
 import { escapePath, glob, isDynamicPattern } from 'tinyglobby'
+
+/** A pattern that starts with `!` leaves out files, but `!(a|b)` is a group */
+export const RE_EXCLUSION = /^!(?!\()/
 
 const withSlash = (path: string) => (path.endsWith('/') ? path : `${path}/`)
 
 /** The folder where a pattern starts, such as `/src/locales` of `/src/locales/**` */
 export function getBaseDir(pattern: string): string {
   const parts = pattern.split('/')
-  const index = parts.findIndex(part => isDynamicPattern(part))
+  // `{` can be far from its `}`, such as in `../{app/src,ui/src}/*.js`
+  const index = parts.findIndex(part => part.includes('{') || isDynamicPattern(part))
   return parts.slice(0, index).join('/')
+}
+
+/** Whether a pattern starts outside the current folder, such as `../*\/locales/*.json` */
+export function startsOutside(pattern: string): boolean {
+  return relative(process.cwd(), pattern).startsWith('..')
 }
 
 /**
@@ -19,18 +28,23 @@ export async function search(
   ignore: string[] = [],
   folder: string = process.cwd()
 ): Promise<string[]> {
-  // The default of `cwd` is the folder that was the current one when `tinyglobby` was loaded. `normalize()` of `pathe` would
-  // make the drive letter of Windows upper case, but the ids of the bundlers have it as it is in the current folder
+  // `normalize()` of `pathe` would make the drive letter of Windows upper case, but the ids of the bundlers have it as it is in
+  // the current folder
   const current = folder.replaceAll('\\', '/')
   let cwd = current
-  for (const item of [pattern, ...ignore]) {
+  // Only a pattern with a wildcard can come back into the current folder
+  for (const item of [pattern, ...ignore].filter(item => isDynamicPattern(item))) {
     // For `/**`, `getBaseDir()` returns an empty string, so add the slash of the root
     const base = getBaseDir(item) + (isAbsolute(item) ? '/' : '')
     const dir = resolve(current, base).replaceAll('\\', '/')
     if (withSlash(cwd).startsWith(withSlash(dir))) cwd = dir
   }
-  const fromCwd = (item: string) =>
-    cwd === current || isAbsolute(item) ? item : `${escapePath(current)}/${item}`
+  const fromCwd = (item: string) => {
+    if (cwd === current) return item
+    const path = isAbsolute(item) ? item : `${escapePath(current)}/${item}`
+    // Here, `!` is the start of a name
+    return posix.relative(escapePath(cwd), path).replace(RE_EXCLUSION, '\\!')
+  }
   return glob(fromCwd(pattern), {
     cwd,
     ignore: ignore.map(fromCwd),

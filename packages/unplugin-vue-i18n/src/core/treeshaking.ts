@@ -1,16 +1,27 @@
 import { glob } from 'tinyglobby'
 import { promises as fs } from 'node:fs'
+import { isAbsolute, posix, sep } from 'node:path'
 import createDebug from 'debug'
 import { resolveNamespace } from '../utils'
 import { warn } from '../utils/log'
 import { analyzeFile } from './key-analyzer'
-import { normalizePattern } from './options'
 
 import type { UnpluginOptions } from 'unplugin'
 import type { UsedKeysCollector } from './collector'
 import type { ResolvedOptions } from './options'
 
 const debug = createDebug(resolveNamespace('tree-shaking'))
+
+/**
+ * Makes an absolute pattern relative to the current folder, as `tinyglobby` escapes the name of this folder for relative
+ * patterns only, such as `/app (1)`
+ */
+function toRelativePattern(pattern: string): string {
+  if (!isAbsolute(pattern)) return pattern
+  // On Windows, `path.resolve()` separates the folders with `\`, which can also be an escape
+  const path = sep === '\\' ? pattern.replace(/\\(?![()[\]{}!+@])/g, '/') : pattern
+  return posix.relative(process.cwd().replaceAll(sep, '/'), path)
+}
 
 export function treeShakingPlugin(
   resolvedOptions: ResolvedOptions,
@@ -35,17 +46,16 @@ export function treeShakingPlugin(
     async buildStart() {
       const treeShaking = resolvedOptions.treeShaking
       const scanPatterns = treeShaking?.scanPatterns
-      // The patterns of the option are also used as they are, as `\` can be an escape in them. The normalized ones are
-      // for absolute patterns in a folder such as `app (1)`, and for the separators of Windows
+      // A pattern that starts with `!` leaves out files
       const patterns = scanPatterns
-        ? [scanPatterns].flat().flatMap(item => [item, item.replace(/[^!].*/, normalizePattern)])
+        ? [scanPatterns].flat().map(item => item.replace(/[^!].*/, toRelativePattern))
         : ['src/**/*.{vue,ts,js,tsx,jsx}']
 
       debug('scanning patterns:', patterns)
 
       const files = await glob(patterns, {
-        // The default pattern is relative to the project, as the name of its folder is not a pattern. For the option,
-        // pass the current folder, as tinyglobby 0.2.16 takes its default `cwd` on import
+        // The default pattern is relative to the project. For the option, pass the current folder, as tinyglobby
+        // 0.2.16 takes its default `cwd` on import
         cwd: scanPatterns ? process.cwd() : projectRoot,
         ignore: ['**/node_modules/**'],
         expandDirectories: false,

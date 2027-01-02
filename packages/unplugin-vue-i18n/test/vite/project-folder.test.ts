@@ -10,11 +10,12 @@ const cwd = process.cwd()
 const temp = fs.realpathSync.native(fs.mkdtempSync(join(os.tmpdir(), 'unplugin-vue-i18n-folder-')))
 const root = join(temp, '[old] app (1)')
 const files = {
-  'src/locales/en.json': '{ "hello": "hello {name}", "unused": "unused" }',
+  'src/locales/en.json': '{ "hello": "hello {name}", "bye": "bye", "unused": "unused" }',
   'src/locales/fr.yaml': "hello: 'bonjour {name}'\n",
   'src/locales/it.json5': "{ hello: 'ciao {name}' }",
-  'src/(shop)/de.yaml': "hello: 'hallo {name}'\n",
-  'src/pages/[id].js': "t('hello')\n"
+  'src/(shop)+[id]/de.yaml': "hello: 'hallo {name}'\n",
+  'src/pages/[id].js': "t('hello')\n",
+  'src/pages/i.js': "t('bye')\n"
 }
 for (const [file, content] of Object.entries(files)) {
   fs.mkdirSync(join(root, dirname(file)), { recursive: true })
@@ -57,26 +58,43 @@ describe('a project in a folder with special characters in its name', () => {
     expect(Object.keys(await bundleMessages({ include }))).toEqual(['en', 'fr'])
   })
 
-  // Nuxt i18n passes the paths of the files. They are not patterns, also if they have special characters
-  test.each([
-    { file: 'src/locales/fr.yaml', include: 'src/locales/**' },
-    { file: 'src/locales/fr.yaml', include: 'src/locales/fr.yaml' },
-    { file: 'src/(shop)/de.yaml', include: 'src/(shop)/de.yaml' }
-  ])('compiles $file that is imported directly: $include', async ({ file, include }) => {
-    const { module } = await bundleAndRun(file, bundleVite, {
-      target: root,
-      include: [resolve(root, include)]
+  test('compiles a locale file that is imported directly', async () => {
+    const { module } = await bundleAndRun('fr.yaml', bundleVite, {
+      target: join(root, 'src/locales'),
+      include: [resolve(root, 'src/locales/**')]
     })
     expect(module).toMatchObject(COMPILED)
   })
 
-  // without the sources, all messages would be removed
+  // Nuxt i18n passes the paths of the files. They are not patterns, also if they have special characters
+  test.each(['src/locales/fr.yaml', 'src/(shop)+[id]/de.yaml'])(
+    'finds a file by its path: %s',
+    async file => {
+      const include = [resolve(root, file)]
+      expect(Object.values(await bundleMessages({ include }))).toMatchObject([COMPILED])
+      const { module } = await bundleAndRun(file, bundleVite, { target: root, include })
+      expect(module).toMatchObject(COMPILED)
+
+      const all = [resolve(root, 'src/*/*.{json,yaml,json5}')]
+      const others = await bundleMessages({ include: all, exclude: include })
+      expect(Object.keys(others)).toHaveLength(3)
+    }
+  )
+
+  // Without the sources, all messages would be removed. Here, `\` is an escape
+  const pages = resolve(root, 'src/pages/*.js')
+  const idPage = 'src/pages/\\[id\\].js'
   test.each([
-    { patterns: 'default', treeShaking: true },
-    { patterns: 'absolute', treeShaking: { scanPatterns: [resolve(root, 'src/**/*.js')] } },
-    { patterns: 'escaped', treeShaking: { scanPatterns: ['src/pages/\\[id\\].js'] } }
-  ])('keeps the messages that its sources use: $patterns patterns', async ({ treeShaking }) => {
-    const messages = await bundleMessages({ include: ['src/locales/en.json'], treeShaking })
-    expect(Object.keys(messages.en)).toEqual(['hello'])
+    { name: 'default', scanPatterns: undefined, keys: ['hello', 'bye'] },
+    { name: 'absolute', scanPatterns: [pages], keys: ['hello', 'bye'] },
+    { name: 'escaped', scanPatterns: [idPage], keys: ['hello'] },
+    { name: 'excluded', scanPatterns: [pages, `!${idPage}`], keys: ['bye'] },
+    { name: 'excluded absolute', scanPatterns: [pages, `!${resolve(root, idPage)}`], keys: ['bye'] }
+  ])('keeps the messages that its sources use: $name', async ({ scanPatterns, keys }) => {
+    const messages = await bundleMessages({
+      include: ['src/locales/en.json'],
+      treeShaking: { scanPatterns }
+    })
+    expect(Object.keys(messages.en)).toEqual(keys)
   })
 })

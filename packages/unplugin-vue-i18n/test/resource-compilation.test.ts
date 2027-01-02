@@ -2,9 +2,11 @@ import { compile, createMessageContext } from '@intlify/core-base'
 import { assign, isFunction } from '@intlify/shared'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { unpluginFactory } from '../src'
 import { bundleAndRun, getCurrentTestBundler, isTestFramework } from './utils'
 
 import type { MessageCompilerContext } from '@intlify/core-base'
+import type { UnpluginOptions } from 'unplugin'
 
 let spyConsoleError: any
 
@@ -64,6 +66,20 @@ test.skipIf(!isTestFramework('vite'))('ts resource', async () => {
   const fn = compile(module.message, {} as MessageCompilerContext)
   // expect(fn.source).toEqual(`@.caml:{'no apples'} | {0} apple | {n} apples`)
   expect(fn(createMessageContext({ named: { n: 3 } }))).toEqual(`3 apples`)
+})
+
+// On Windows, webpack and Rspack pass the path of a file with `\`, and `include` finds it with `/`
+test.skipIf(isTestFramework('vite'))('resource with a path of Windows', () => {
+  const framework = isTestFramework('webpack') ? 'webpack' : 'rspack'
+  const [plugin] = unpluginFactory(options, { framework } as never) as UnpluginOptions[]
+  plugin.buildStart!.call({} as never)
+
+  const path = resolve(__dirname, './fixtures/locales/ja.json')
+  expect(plugin.transformInclude!(path)).toBe(true)
+  expect(plugin.transformInclude!(path.replaceAll('/', '\\'))).toBe(true)
+  expect(plugin.transformInclude!(path.replaceAll('/', '\\').replace('ja.json', 'xx.json'))).toBe(
+    false
+  )
 })
 
 test('dynamical resource with js / ts', async () => {

@@ -12,7 +12,7 @@ import { genImport, genSafeVariableName } from 'knitwork'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import { dirname, parse as parsePath, resolve } from 'node:path'
-import { normalize } from 'pathe'
+import { join, normalize } from 'pathe'
 import { globSync, isDynamicPattern } from 'tinyglobby'
 import { parse } from 'vue/compiler-sfc'
 import { checkVuePlugin, error, getVitePlugin, raiseError, resolveNamespace, warn } from '../utils'
@@ -182,7 +182,7 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
   /** `exclude` and the `node_modules` folders below the start of a pattern, which can take seconds to search */
   const excludeModules = (pattern: string) => [
     ...(opts.exclude || []),
-    `${getBaseDir(pattern)}/**/node_modules/**`
+    join(getBaseDir(pattern), '**/node_modules/**')
   ]
 
   /** Find the files that `include` matches, with their real paths */
@@ -190,6 +190,8 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
     const resources = new Map<string, string>()
     for (const pattern of opts.include || []) {
       const paths = globSync(pattern, {
+        // The default is the folder that was the current one when `tinyglobby` was loaded
+        cwd: process.cwd(),
         ignore: inModules ? opts.exclude : excludeModules(pattern),
         expandDirectories: false,
         absolute: true
@@ -544,7 +546,9 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
           ])
           for (const dir of watched) native.loaderContext?.addContextDependency(dir)
           // If resources can also be in other folders, search them in each build
-          const baseDirs = (opts.include || []).map(pattern => getRealPath(getBaseDir(pattern)))
+          const baseDirs = (opts.include || []).map(pattern =>
+            getRealPath(resolve(getBaseDir(pattern)))
+          )
           const isWatched = (dir: string) => watched.some(other => isInside(dir, other))
           if (![...baseDirs, ...fileDirs].every(isWatched)) native.loaderContext?.cacheable(false)
         }
@@ -946,7 +950,7 @@ function compareResourcePaths(a: string, b: string): number {
 
 /** The folder where a pattern starts, such as `/src/locales` of `/src/locales/**` */
 function getBaseDir(pattern: string): string {
-  const parts = normalize(resolve(pattern)).split('/')
+  const parts = pattern.split('/')
   const index = parts.findIndex(part => isDynamicPattern(part))
   return parts.slice(0, index).join('/')
 }
@@ -956,11 +960,12 @@ function getBaseDir(pattern: string): string {
  * each `locales` folder of `/packages/*\/locales/**`
  */
 function findResourceDirs(pattern: string, ignore: string[]): string[] {
-  const parts = normalize(resolve(pattern)).split('/').slice(0, -1)
-  while (isDynamicPattern(parts.at(-1)!)) parts.pop()
+  const parts = pattern.split('/').slice(0, -1)
+  while (isDynamicPattern(parts.at(-1) ?? '')) parts.pop()
   const dir = parts.join('/')
-  if (!isDynamicPattern(dir)) return [dir]
+  if (!isDynamicPattern(dir)) return [normalize(resolve(dir))]
   return globSync(dir, {
+    cwd: process.cwd(),
     ignore,
     onlyDirectories: true,
     expandDirectories: false,

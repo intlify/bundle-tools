@@ -1,5 +1,6 @@
 import defu from 'defu'
-import { normalize } from 'pathe'
+import { isAbsolute, normalize, relative } from 'pathe'
+import { escapePath } from 'tinyglobby'
 import { toArray } from '../utils/misc'
 
 import type { PluginOptions, SFCLangFormat } from '../types'
@@ -18,6 +19,19 @@ const getVueI18nAliasPath = (opts: { runtimeOnly: boolean; ssr: boolean; module:
     .join('.')
 
   return `${opts.module}/dist/${filename}`
+}
+
+/**
+ * Normalizes a pattern of `include` or `exclude`. If the current folder has characters in its name that are special in a
+ * pattern, such as `/app (1)`, an absolute pattern is made relative to it, as `createFilter()` and `tinyglobby` escape the
+ * name of the current folder for those only
+ */
+function normalizePattern(item: string): string {
+  const pattern = normalize(item)
+  const cwd = normalize(process.cwd())
+  if (!isAbsolute(pattern) || escapePath(cwd) === cwd) return pattern
+  // `createFilter()` does not resolve a pattern that starts with `**`
+  return relative(cwd, pattern).replace(/^\*\*/, './**')
 }
 
 /**
@@ -41,9 +55,9 @@ export function resolveOptions(options: PluginOptions) {
     transformI18nBlock: undefined
   })
 
-  const include = res.include ? toArray(res.include).map(item => normalize(item)) : undefined
+  const include = res.include ? toArray(res.include).map(normalizePattern) : undefined
 
-  const _exclude = res.exclude ? toArray(res.exclude).map(item => normalize(item)) : undefined
+  const _exclude = res.exclude ? toArray(res.exclude).map(normalizePattern) : undefined
 
   const exclude = res.include ? _exclude : ['**/**']
 

@@ -1,14 +1,15 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { afterAll, describe, expect, test } from 'vitest'
+import { escapePath } from 'tinyglobby'
+import { afterAll, afterEach, describe, expect, test, vi } from 'vitest'
 import { bundleAndRun, bundleVite } from '../utils'
 
 const COMPILED = { hello: { type: 0 } }
 
 const cwd = process.cwd()
 const temp = fs.realpathSync.native(fs.mkdtempSync(join(os.tmpdir(), 'unplugin-vue-i18n-folder-')))
-const root = join(temp, '[old] app (1)')
+const root = join(temp, '[old] {x} app (1)')
 const files = {
   'src/locales/en.json': '{ "hello": "hello {name}", "bye": "bye", "unused": "unused" }',
   'src/locales/fr.yaml': "hello: 'bonjour {name}'\n",
@@ -23,6 +24,10 @@ for (const [file, content] of Object.entries(files)) {
   fs.writeFileSync(join(root, file), content)
 }
 process.chdir(root)
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
 
 afterAll(() => {
   process.chdir(cwd)
@@ -84,15 +89,20 @@ describe('a project in a folder with special characters in its name', () => {
 
   // Without the sources, all messages would be removed. Here, `\` is an escape
   const pages = resolve(root, 'src/pages/*.js')
+  const dir = root.replaceAll('\\', '/')
+  const escapedPages = `${escapePath(dir)}/src/pages/*.js`
   const idPage = 'src/pages/\\[id\\].js'
   test.each([
     { name: 'default', scanPatterns: undefined, keys: ['hello', 'bye'] },
     { name: 'absolute', scanPatterns: [pages], keys: ['hello', 'bye'] },
+    { name: 'absolute, escaped folder', scanPatterns: [escapedPages], keys: ['hello', 'bye'] },
     { name: 'escaped', scanPatterns: [idPage], keys: ['hello'] },
     { name: 'a name with !', scanPatterns: [resolve(root, '!main.js')], keys: ['bye'] },
     { name: 'excluded', scanPatterns: [pages, `!${idPage}`], keys: ['bye'] },
-    { name: 'excluded absolute', scanPatterns: [pages, `!${resolve(root, idPage)}`], keys: ['bye'] }
+    { name: 'excluded absolute', scanPatterns: [pages, `!${dir}/${idPage}`], keys: ['bye'] }
   ])('keeps the messages that its sources use: $name', async ({ scanPatterns, keys }) => {
+    // messages are removed only in production
+    vi.stubEnv('NODE_ENV', 'production')
     const messages = await bundleMessages({
       include: ['src/locales/en.json'],
       treeShaking: { scanPatterns }

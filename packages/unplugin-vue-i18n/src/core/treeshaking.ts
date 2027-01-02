@@ -1,4 +1,4 @@
-import { glob } from 'tinyglobby'
+import { escapePath, glob } from 'tinyglobby'
 import { promises as fs } from 'node:fs'
 import { isAbsolute, posix, sep } from 'node:path'
 import createDebug from 'debug'
@@ -20,8 +20,13 @@ function toRelativePattern(pattern: string): string {
   if (!isAbsolute(pattern)) return pattern
   // On Windows, `path.resolve()` separates the folders with `\`. After a `/`, it is an escape
   const path = pattern.replace(/^[^/]+/, folders => folders.replaceAll('\\', '/'))
+  // The pattern can also have the escaped name of the current folder. The right one gives the shorter pattern
+  const cwd = process.cwd().replaceAll(sep, '/')
+  const [relative] = [cwd, escapePath(cwd)]
+    .map(folder => posix.relative(folder, path))
+    .sort((a, b) => a.length - b.length)
   // A name that starts with `!` does not leave out files
-  return posix.relative(process.cwd().replaceAll(sep, '/'), path).replace(/^!(?!\()/, '\\!')
+  return relative.replace(/^!(?!\()/, '\\!')
 }
 
 export function treeShakingPlugin(
@@ -29,6 +34,76 @@ export function treeShakingPlugin(
   collector: UsedKeysCollector
 ): UnpluginOptions {
   let projectRoot = ''
+  let isProductionBuild = false
+
+  /** Finds the keys that the source files use. Gives `false` if it cannot know them all */
+  async function scanSources(): Promise<boolean> {
+    const treeShaking = resolvedOptions.treeShaking
+    const scanPatterns = treeShaking?.scanPatterns
+    // A pattern that starts with `!` leaves out files
+    const patterns = scanPatterns
+      ? [scanPatterns].flat().map(item => item.replace(/[^!].*/, toRelativePattern))
+      : ['src/**/*.{vue,ts,js,tsx,jsx}']
+
+    debug('scanning patterns:', patterns)
+
+    // The default pattern is relative to the project. For the option, pass the current folder, as tinyglobby
+    // 0.2.16 takes its default `cwd` on import
+    const cwd = scanPatterns ? process.cwd() : projectRoot
+    const files = await glob(patterns, {
+      cwd,
+      ignore: ['**/node_modules/**'],
+      expandDirectories: false,
+      absolute: true
+    })
+
+    debug(`found ${files.length} source files to scan`)
+
+    // Without this, all messages would be removed, for example if the sources are not in `src` of the project
+    if (files.length === 0) {
+      warn(
+        `Tree-shaking: no source files found for ${JSON.stringify(patterns)} in ${cwd}. All keys will be preserved.`
+      )
+      return false
+    }
+
+    const failed: string[] = []
+    for (const file of files) {
+      try {
+        const content = await fs.readFile(file, 'utf-8')
+        await analyzeFile(content, file, collector)
+      } catch (err) {
+        debug(`failed to analyze file: ${file}`, err)
+        failed.push(file)
+      }
+    }
+    // The keys of these files are not known
+    if (failed.length > 0) {
+      warn(
+        `Tree-shaking: failed to analyze ${failed.length} source file(s), such as ${failed[0]}. All keys will be preserved.`
+      )
+      return false
+    }
+
+    debug(
+      `scan complete: ${collector.usedKeys.size} used keys found, dynamic: ${collector.dynamicKeysDetected}`
+    )
+
+    if (collector.dynamicKeysDetected) {
+      const strategy = treeShaking?.dynamicKeyStrategy || 'keep-all'
+      if (strategy === 'keep-all') {
+        warn(
+          'Tree-shaking: dynamic key usage detected. All keys will be preserved (dynamicKeyStrategy: keep-all).'
+        )
+      } else {
+        warn(
+          'Tree-shaking: dynamic key usage detected. Unused keys will still be removed (dynamicKeyStrategy: ignore).'
+        )
+      }
+    }
+
+    return true
+  }
 
   return {
     name: resolveNamespace('tree-shaking'),
@@ -37,59 +112,19 @@ export function treeShakingPlugin(
     vite: {
       configResolved(config) {
         projectRoot = config.root
+        isProductionBuild = config.command === 'build' && config.isProduction
       }
     },
 
     webpack(compiler) {
       projectRoot = compiler.options.context || process.cwd()
+      isProductionBuild = compiler.options.mode !== 'development'
     },
 
     async buildStart() {
-      const treeShaking = resolvedOptions.treeShaking
-      const scanPatterns = treeShaking?.scanPatterns
-      // A pattern that starts with `!` leaves out files
-      const patterns = scanPatterns
-        ? [scanPatterns].flat().map(item => item.replace(/[^!].*/, toRelativePattern))
-        : ['src/**/*.{vue,ts,js,tsx,jsx}']
-
-      debug('scanning patterns:', patterns)
-
-      const files = await glob(patterns, {
-        // The default pattern is relative to the project. For the option, pass the current folder, as tinyglobby
-        // 0.2.16 takes its default `cwd` on import
-        cwd: scanPatterns ? process.cwd() : projectRoot,
-        ignore: ['**/node_modules/**'],
-        expandDirectories: false,
-        absolute: true
-      })
-
-      debug(`found ${files.length} source files to scan`)
-
-      for (const file of files) {
-        try {
-          const content = await fs.readFile(file, 'utf-8')
-          await analyzeFile(content, file, collector)
-        } catch (err) {
-          debug(`failed to analyze file: ${file}`, err)
-        }
-      }
-
-      debug(
-        `scan complete: ${collector.usedKeys.size} used keys found, dynamic: ${collector.dynamicKeysDetected}`
-      )
-
-      if (collector.dynamicKeysDetected) {
-        const strategy = treeShaking?.dynamicKeyStrategy || 'keep-all'
-        if (strategy === 'keep-all') {
-          warn(
-            'Tree-shaking: dynamic key usage detected. All keys will be preserved (dynamicKeyStrategy: keep-all).'
-          )
-        } else {
-          warn(
-            'Tree-shaking: dynamic key usage detected. Unused keys will still be removed (dynamicKeyStrategy: ignore).'
-          )
-        }
-      }
+      // The sources change in development, so all keys are kept there. A dev server can also start after a build
+      collector.scan = isProductionBuild ? scanSources() : undefined
+      await collector.scan
     },
 
     buildEnd() {

@@ -28,7 +28,12 @@ import {
 
 import type { CodeGenOptions, CodeGenResult, DevEnv } from '@intlify/bundle-utils'
 import type { RawSourceMap } from 'source-map-js'
-import type { RollupPlugin, UnpluginContextMeta, UnpluginOptions } from 'unplugin'
+import type {
+  RollupPlugin,
+  UnpluginBuildContext,
+  UnpluginContextMeta,
+  UnpluginOptions
+} from 'unplugin'
 import type { ResolvedOptions } from '../core/options'
 import type { PluginOptions } from '../types'
 import type { VueQuery } from '../vue'
@@ -117,6 +122,21 @@ export function resourcePlugin(
     }
 
     return _filter
+  }
+
+  /**
+   * Gets which keys of the messages to keep, or `undefined` to keep all of them
+   *
+   * @param lang - The format of the messages. JS and TS keep all their keys
+   */
+  async function getUsedKeyFilter(context: UnpluginBuildContext, lang: string) {
+    if (!collector?.scan || /^\.?[cm]?[jt]s$/.test(lang)) return
+    // webpack does not know that the result depends on the source files, and would keep an old one in its cache
+    const native = context.getNativeBuildContext?.()
+    if (native?.framework === 'webpack') native.loaderContext?.cacheable(false)
+    // webpack loads the locale files while the source files are still scanned
+    if (!(await collector.scan)) return
+    return (keyPath: string) => collector.shouldKeepKey(keyPath)
   }
 
   const getVueI18nAliasPath = ({ ssr = false, runtimeOnly = false }) => {
@@ -307,6 +327,13 @@ export function resourcePlugin(
           }
         : undefined,
 
+      // In watch mode, Rollup (Vite 6 and 7) takes the result of a module whose code has not changed from its cache.
+      // With `treeShaking`, the result also depends on the source files
+      shouldTransformCachedModule({ id }) {
+        // a module in the cache has been transformed before, so the filter is there
+        return !!collector?.scan && !!_filter?.(id)
+      },
+
       handleHotUpdate({ file, modules, server }) {
         // JSON resources are normal modules now (no virtual ids), so vite handles their HMR.
         // Only the `messages` bundle still needs a nudge: invalidate it when an included file changes.
@@ -458,9 +485,8 @@ export function resourcePlugin(
             forceStringify,
             strictMessage,
             escapeHtml,
-            usedKeyFilter: collector
-              ? (keyPath: string) => collector.shouldKeepKey(keyPath)
-              : undefined
+            // the bundle has only JSON and YAML files
+            usedKeyFilter: await getUsedKeyFilter(this, 'json')
           })
           // TODO: support virtual import identifier
           // for virtual import identifier (@intlify/unplugin-vue-i18n/messages)
@@ -519,9 +545,7 @@ export function resourcePlugin(
               jit: true,
               onlyLocales,
               forceStringify,
-              usedKeyFilter: collector
-                ? (keyPath: string) => collector.shouldKeepKey(keyPath)
-                : undefined
+              usedKeyFilter: await getUsedKeyFilter(this, langInfo)
             }
           ) as CodeGenOptions
           debug('parseOptions', parseOptions)
@@ -577,10 +601,7 @@ export function resourcePlugin(
                 escapeHtml,
                 onlyLocales,
                 forceStringify,
-                usedKeyFilter:
-                  collector && isGlobalBlock
-                    ? (keyPath: string) => collector.shouldKeepKey(keyPath)
-                    : undefined
+                usedKeyFilter: isGlobalBlock ? await getUsedKeyFilter(this, langInfo) : undefined
               }
             ) as CodeGenOptions
             debug('parseOptions', parseOptions)

@@ -5,6 +5,11 @@ export interface UsedKeysCollector {
   dynamicKeysDetected: boolean
   readonly safelistPatterns: string[]
   readonly removedKeys: Map<string, string[]>
+  /**
+   * The scan of the source files, which gives whether it knows the keys in use. All keys are kept without a scan, and
+   * if it does not know them
+   */
+  scan?: Promise<boolean>
 
   addKey(key: string): void
   markDynamic(): void

@@ -300,7 +300,10 @@ VueI18nPlugin({
 ```
 
 > [!NOTE]
-> Tree-shaking only runs in production builds. In development mode, all keys are preserved.
+> Tree-shaking only runs in production builds. With Vite, this is a build with `NODE_ENV=production`, which `vite build` sets by default. With webpack, it is a build with a `mode` other than `development`. On a dev server and in all other builds, all keys are preserved.
+
+> [!NOTE]
+> If no source files match `scanPatterns`, or a source file cannot be read, all keys are preserved, and the plugin warns about it.
 
 > [!NOTE]
 > Tree-shaking currently supports JSON and YAML locale files for global scope. Component-scoped `<i18n>` blocks (without `global` attribute) and JS/TS locale files are not tree-shaken.
@@ -695,6 +698,7 @@ If do you will use this option, you need to enable `jitCompilation` option.
     dynamicKeyStrategy?: 'keep-all' | 'ignore'
     /**
      * Glob patterns for source files to scan for used message keys.
+     * If they match no files, all keys are preserved.
      * @default ['${projectRoot}/src/**\/*.{vue,ts,js,tsx,jsx}']
      */
     scanPatterns?: string[]

@@ -1,6 +1,43 @@
-import { resolve } from 'node:path'
-import { describe, expect, test } from 'vitest'
+import vue from '@vitejs/plugin-vue'
+import fs from 'node:fs'
+import os from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { build as build6, createServer as createServer6 } from 'rollup-vite'
+import { build as build8, createServer as createServer8 } from 'vite'
+import { build as build7, createServer as createServer7 } from 'vite7'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import vueI18n from '../../src/vite'
 import { bundleAndRun, bundleVite } from '../utils'
+
+const CREATE_SERVERS = {
+  vite6: createServer6,
+  vite7: createServer7,
+  vite8: createServer8
+} as unknown as Record<string, typeof createServer8>
+
+const BUILDS = {
+  vite6: build6,
+  vite7: build7,
+  vite8: build8
+} as unknown as Record<string, typeof build8>
+
+async function waitFor(check: () => boolean, timeout: number): Promise<boolean> {
+  const end = Date.now() + timeout
+  while (!check()) {
+    if (Date.now() > end) return false
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+  return true
+}
+
+// Vite builds for production only when NODE_ENV is `production`, and vitest sets it to `test`
+beforeEach(() => {
+  vi.stubEnv('NODE_ENV', 'production')
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
 
 describe('tree-shaking: standalone locale files', () => {
   const localeInclude = [resolve(__dirname, '../fixtures/locales/treeshaking-en.json')]
@@ -91,6 +128,170 @@ describe('tree-shaking: standalone locale files', () => {
     expect(code).toContain('Contact')
     // 'unused' is not in safelist and not used
     expect(code).not.toContain('this should be removed')
+  })
+})
+
+describe('tree-shaking: development', () => {
+  const file = resolve(__dirname, '../fixtures/locales/treeshaking-en.json')
+  const options = {
+    include: [file],
+    treeShaking: { scanPatterns: [resolve(__dirname, '../fixtures/treeshaking.vue')] }
+  }
+  const all = ['hello', 'unused', 'other', 'nav']
+
+  // the sources change while the server runs, so a key can be used later
+  test.each(['development', 'production'])(
+    'keeps all keys on the dev server with `NODE_ENV=%s`',
+    async env => {
+      vi.stubEnv('NODE_ENV', env)
+      const createServer = CREATE_SERVERS[process.env.TEST_VITE_TYPE || 'vite8']
+      const server = await createServer({
+        configFile: false,
+        logLevel: 'silent',
+        appType: 'custom',
+        optimizeDeps: { noDiscovery: true },
+        server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+        plugins: [vue(), vueI18n(options)]
+      })
+      try {
+        const { default: bundle } = await server.ssrLoadModule(
+          '@intlify/unplugin-vue-i18n/messages'
+        )
+        expect(Object.values(bundle).map(messages => Object.keys(messages as object))).toEqual([
+          all
+        ])
+        const { default: messages } = await server.ssrLoadModule(file)
+        expect(Object.keys(messages)).toEqual(all)
+      } finally {
+        await server.close()
+      }
+    }
+  )
+
+  test('keeps all keys in a build that is not for production', async () => {
+    vi.stubEnv('NODE_ENV', 'development')
+    const { module } = await bundleAndRun('treeshaking-en.json', bundleVite, {
+      target: './fixtures/locales/',
+      ...options
+    })
+    expect(Object.keys(module)).toEqual(all)
+  })
+
+  test('keeps all keys on a dev server that starts after a build with the same plugins', async () => {
+    const type = process.env.TEST_VITE_TYPE || 'vite8'
+    const plugins = [vue(), vueI18n(options)]
+    const config = { configFile: false as const, logLevel: 'silent' as const, plugins }
+    const lib = { entry: file, formats: ['es' as const], fileName: 'messages' }
+    const result = await BUILDS[type]({ ...config, build: { write: false, minify: false, lib } })
+    const [{ code }] = (result as { output: { code: string }[] }[])[0].output
+    expect(code).not.toContain('this should be removed')
+
+    const server = await CREATE_SERVERS[type]({
+      ...config,
+      appType: 'custom',
+      optimizeDeps: { noDiscovery: true },
+      server: { middlewareMode: true, hmr: false, ws: false, watch: null }
+    })
+    try {
+      const { default: messages } = await server.ssrLoadModule(file)
+      expect(Object.keys(messages)).toEqual(all)
+    } finally {
+      await server.close()
+    }
+  })
+})
+
+describe('tree-shaking: watch mode', () => {
+  let root: string
+
+  function write(file: string, content: string) {
+    fs.mkdirSync(dirname(join(root, file)), { recursive: true })
+    fs.writeFileSync(join(root, file), content)
+  }
+
+  beforeEach(() => {
+    root = fs.realpathSync(fs.mkdtempSync(join(os.tmpdir(), 'unplugin-vue-i18n-shaking-')))
+    // the output of the library is `main.js`
+    write('package.json', '{ "type": "module" }')
+    write('src/locales/en.json', '{ "hello": "FILE-HELLO", "bye": "FILE-BYE" }')
+    write(
+      'src/App.vue',
+      `<template><p>{{ $t('hello') }}</p></template>
+<i18n global>
+{ "en": { "hello": "BLOCK-HELLO", "bye": "BLOCK-BYE" } }
+</i18n>
+`
+    )
+    write('src/page.js', "export const page = t => t('hello')\n")
+    write(
+      'src/main.js',
+      `export { default as file } from './locales/en.json'
+export { default as App } from './App.vue'
+export * from './page.js'
+`
+    )
+  })
+
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+
+  // Rollup (Vite 6 and 7) takes the result of a module whose code has not changed from its cache, but the messages
+  // of a locale file and of a block also depend on the sources
+  test('has the messages for a new use after a rebuild', { timeout: 60_000 }, async () => {
+    type Event = { code: string; result?: { close: () => unknown } }
+    type Watcher = {
+      on: (name: 'event', listener: (event: Event) => void) => void
+      close: () => unknown
+    }
+    const watcher = (await BUILDS[process.env.TEST_VITE_TYPE || 'vite8']({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [vue(), vueI18n({ include: [join(root, 'src/locales/**')], treeShaking: true })],
+      build: {
+        minify: false,
+        lib: { entry: 'src/main.js', formats: ['es'], fileName: 'main' },
+        rollupOptions: { external: ['vue'] },
+        // with polling, as the tests of webpack in watch mode do. Rollup takes `chokidar`, and Rolldown `watcher`
+        watch: {
+          chokidar: { usePolling: true, interval: 50 },
+          watcher: { usePolling: true, pollInterval: 50 }
+        } as never
+      }
+    })) as unknown as Watcher
+    let builds = 0
+    watcher.on('event', event => {
+      if (event.code === 'BUNDLE_END') event.result?.close()
+      if (event.code === 'END') builds++
+    })
+    const output = () => fs.readFileSync(join(root, 'dist/main.js'), 'utf8')
+    // waits for a build, and for those that follow it at once
+    const built = async (count: number) => {
+      if (!(await waitFor(() => builds >= count, 30_000))) return false
+      for (let last = -1; last !== builds; ) {
+        last = builds
+        await new Promise(resolve => setTimeout(resolve, 500))
+      }
+      return true
+    }
+    try {
+      expect(await built(1)).toBe(true)
+      expect(output()).toContain('FILE-HELLO')
+      expect(output()).toContain('BLOCK-HELLO')
+      expect(output()).not.toContain('BYE')
+      // the watcher can miss an edit that comes right after the build, so write the file until it notices
+      const before = builds
+      for (let i = 0; i < 20 && builds === before; i++) {
+        write('src/page.js', "export const page = t => t('hello') + t('bye')\n")
+        await waitFor(() => builds > before, 1000)
+      }
+      expect(await built(before + 1)).toBe(true)
+      expect(output()).toContain('FILE-BYE')
+      expect(output()).toContain('BLOCK-BYE')
+    } finally {
+      await watcher.close()
+    }
   })
 })
 

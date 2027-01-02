@@ -16,6 +16,7 @@ export interface TreeShakingOptions {
   dynamicKeyStrategy?: 'keep-all' | 'ignore'
   /**
    * Glob patterns for source files to scan for used message keys.
+   * If they match no files, all keys are preserved.
    * Defaults to `${projectRoot}/src/**\/*.{vue,ts,js,tsx,jsx}` when not specified.
    */
   scanPatterns?: string[]

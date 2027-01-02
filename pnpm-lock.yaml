@@ -431,8 +431,8 @@ importers:
         specifier: ^0.2.15
         version: 0.2.16
       unplugin:
-        specifier: ^3.0.0
-        version: 3.8.0(esbuild@0.28.2)(rolldown@1.0.0)(rollup@4.60.3)(vite@8.0.12(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(webpack@5.114.0)
+        specifier: ^3.5.0
+        version: 3.8.0(esbuild@0.28.2)(rolldown@1.6.0)(rollup@4.60.3)(vite@8.0.12(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(webpack@5.114.0)
       vue:
         specifier: catalog:vue
         version: 3.5.34(typescript@6.0.3)
@@ -10473,7 +10473,7 @@ snapshots:
 
   unpipe@1.0.0: {}
 
-  unplugin@3.8.0(esbuild@0.28.2)(rolldown@1.0.0)(rollup@4.60.3)(vite@8.0.12(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(webpack@5.114.0):
+  unplugin@3.8.0(esbuild@0.28.2)(rolldown@1.6.0)(rollup@4.60.3)(vite@8.0.12(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(webpack@5.114.0):
     dependencies:
       '@jridgewell/remapping': 2.3.5
       '@rolldown/pluginutils': 1.1.2
@@ -10481,7 +10481,7 @@ snapshots:
       webpack-virtual-modules: 0.6.2
     optionalDependencies:
       esbuild: 0.28.2
-      rolldown: 1.0.0
+      rolldown: 1.6.0
       rollup: 4.60.3
       vite: 8.0.12(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
       webpack: 5.114.0(cssnano@7.1.9(postcss@8.5.14))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.32.0)(postcss@8.5.14)(svgo@4.0.1)(webpack-cli@8.0.0)

@@ -16,7 +16,8 @@ export function getBaseDir(pattern: string): string {
 
 /** Whether a pattern starts outside the current folder, such as `../*\/locales/*.json` */
 export function startsOutside(pattern: string): boolean {
-  return relative(process.cwd(), pattern).startsWith('..')
+  // not for a name such as `..locales`
+  return /^\.\.(?:[\\/]|$)/.test(relative(process.cwd(), pattern))
 }
 
 /**

@@ -100,19 +100,23 @@ describe.each(['app', 'app (1)', '!app'])('patterns above the current folder `%s
 
   test.each([
     { include: ['../*/src/locales/*.json', 'src/locales/*.json'], last: 'app' },
-    { include: ['src/locales/*.json', '../*/src/locales/*.json'], last: 'ui' }
+    { include: ['src/locales/*.json', '../*/src/locales/*.json'], last: 'ui' },
+    { include: ['../*/..locales/*.json', '..locales/*.json'], last: 'app' }
   ])('merges the files in the order of $include', async ({ include, last }) => {
-    for (const folder of [name, 'ui']) {
-      const content = `{ "folder": "${folder === name ? 'app' : 'ui'}" }`
-      fs.writeFileSync(join(packages, folder, 'src/locales/pt.json'), content)
-    }
+    const files = [name, 'ui'].flatMap(folder =>
+      ['src/locales', '..locales'].map(path => join(packages, folder, path, 'pt.json'))
+    )
     try {
+      for (const file of files) {
+        fs.mkdirSync(dirname(file), { recursive: true })
+        fs.writeFileSync(file, `{ "from": "${file.startsWith(root) ? 'app' : 'ui'}" }`)
+      }
       for (const patterns of [include, include.map(item => resolve(root, item))]) {
         const messages = await getMessages({ include: patterns })
-        expect(JSON.stringify(messages.pt.folder)).toContain(last)
+        expect(JSON.stringify(messages.pt.from)).toContain(last)
       }
     } finally {
-      for (const folder of [name, 'ui']) fs.rmSync(join(packages, folder, 'src/locales/pt.json'))
+      for (const file of files) fs.rmSync(file, { force: true })
     }
   })
 

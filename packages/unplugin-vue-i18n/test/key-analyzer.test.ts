@@ -1,218 +1,482 @@
-import {
-  analyzeVueSFC,
-  extractKeysFromScript,
-  extractKeysFromTemplate
-} from '../src/core/key-analyzer'
+import { createUsedKeysCollector } from '../src/core/collector'
+import { analyzeFile } from '../src/core/key-analyzer'
 
-describe('extractKeysFromScript', () => {
-  test('extracts t() with string literal', async () => {
-    const { keys, hasDynamic } = await extractKeysFromScript(`
-      const { t } = useI18n()
-      t('hello')
-      t('nested.key')
-    `)
-    expect(keys).toContain('hello')
-    expect(keys).toContain('nested.key')
-    expect(hasDynamic).toBe(false)
+function analyze(content: string, file: string) {
+  const collector = createUsedKeysCollector({ dynamicKeyStrategy: 'ignore' })
+  analyzeFile(content, file, collector)
+  const keeps = (...keys: string[]) => keys.filter(key => collector.shouldKeepKey(key))
+  return { keeps, isDynamic: collector.dynamicFiles.has(file) }
+}
+
+const analyzeTemplate = (content: string, script = '') =>
+  analyze(`${script}<template>${content}</template>`, 'src/page.vue')
+
+describe('keys that are known', () => {
+  test.each([
+    `{{ $t('nav.home') }}`,
+    `{{ $t("nav.home") }}`,
+    '{{ $t(`nav.home`) }}',
+    `{{ t('nav.home') }}`,
+    `{{ $i18n.t('nav.home') }}`,
+    `{{ $t(\n  'nav.home'\n) }}`,
+    `{{ $t('nav.home', { n: 1 }) }}`,
+    `{{ $tc('nav.home', 2) }}`,
+    `{{ $te('nav.home') }}`,
+    `{{ $t('nav["home"]') }}`,
+    `<p :title="$t('nav.home')" />`,
+    `<p :title='$t("nav.home")' />`,
+    `<p v-bind="{ title: $t('nav.home') }" />`,
+    `<p v-for="item in [$t('nav.home')]" />`,
+    `<p v-for="{ label = $t('nav.home') } in items" />`,
+    `<p @click="show($t('nav.home')); close()" />`,
+    `<p v-t="'nav.home'" />`,
+    `<p v-t='"nav.home"' />`,
+    '<p v-t="`nav.home`" />',
+    `<p v-t="{ path: 'nav.home' }" />`,
+    `<p v-t='{ args: { user: {} }, path: "nav.home" }' />`,
+    `<i18n-t keypath="nav.home" />`,
+    `<i18n-t keypath="nav.home" v-bind="$attrs" />`,
+    `<I18nT :keypath="'nav.home'" />`,
+    `<Translation keypath="nav.home" />`,
+    // with `delimiters: ['[[', ']]']`
+    `<p>[[ $t('nav.home') ]]</p>`
+  ])('template: %s', content => {
+    const { keeps, isDynamic } = analyzeTemplate(content)
+    expect(keeps('nav.home', 'nav.about')).toEqual(['nav.home'])
+    expect(isDynamic).toBe(false)
   })
 
-  test('extracts $t() calls', async () => {
-    const { keys } = await extractKeysFromScript(`this.$t('greeting')`)
-    expect(keys).toContain('greeting')
+  test.each([
+    `t('nav.home')`,
+    't(`nav.home`)',
+    `t('nav.' + 'home')`,
+    `i18n.global.t("nav.home")`,
+    `this.$t('nav.home')`,
+    `i18n?.t?.('nav.home')`,
+    `i18n['t']('nav.home')`,
+    `i18n.global.t.call(i18n.global, 'nav.home')`,
+    `i18n.global.t.apply(i18n.global, ['nav.home'])`,
+    `tc('nav.home', 1)`,
+    `te('nav.home')`,
+    `h(I18nT, { keypath: 'nav.home' })`,
+    `h('i18n-t', { ...props, keypath: 'nav.home' })`,
+    `defineComponent({ template: '<p>{{ $t("nav.home") }}</p>' })`
+  ])('script: %s', content => {
+    const { keeps, isDynamic } = analyze(content, 'src/page.js')
+    expect(keeps('nav.home', 'nav.about')).toEqual(['nav.home'])
+    expect(isDynamic).toBe(false)
   })
 
-  test('extracts tc, te functions', async () => {
-    const { keys } = await extractKeysFromScript(`
-      tc('plural.key')
-      te('check.key')
-    `)
-    expect(keys).toContain('plural.key')
-    expect(keys).toContain('check.key')
+  test.each([
+    `const label = <string>t('nav.home' as string)`,
+    `(t as any)('nav.home')`,
+    `enum Key { Home = 'nav.home' }`,
+    `@Component({ title: t('nav.home') }) class Page { accessor count = 0 }`
+  ])('TypeScript: %s', content => {
+    const { keeps, isDynamic } = analyze(content, 'src/page.ts')
+    expect(keeps('nav.home', 'nav.about')).toEqual(['nav.home'])
+    expect(isDynamic).toBe(false)
   })
 
-  test('extracts d, n functions', async () => {
-    const { keys } = await extractKeysFromScript(`
-      d('date.format')
-      n('number.format')
-    `)
-    expect(keys).toContain('date.format')
-    expect(keys).toContain('number.format')
+  test.each([
+    `<p title={t('nav.home')} />`,
+    `<I18nT keypath="nav.home" {...props} />`,
+    `<I18nT keypath={'nav.home'} />`
+  ])('TSX: %s', content => {
+    const { keeps, isDynamic } = analyze(`export default () => ${content}`, 'src/page.tsx')
+    expect(keeps('nav.home', 'nav.about')).toEqual(['nav.home'])
+    expect(isDynamic).toBe(false)
   })
 
-  test('detects dynamic keys', async () => {
-    const { keys, hasDynamic } = await extractKeysFromScript(`
-      t('static.key')
-      t(dynamicVariable)
-    `)
-    expect(keys).toContain('static.key')
-    expect(hasDynamic).toBe(true)
+  test('both sides of a condition', () => {
+    const { keeps, isDynamic } = analyzeTemplate(
+      `{{ $t(isOn ? 'on' : 'off') }} {{ $t(isNew && 'new') }}`
+    )
+    expect(keeps('on', 'off', 'new', 'other')).toEqual(['on', 'off', 'new'])
+    expect(isDynamic).toBe(false)
   })
 
-  test('extracts from template literal without expressions', async () => {
-    const { keys } = await extractKeysFromScript('t(`static.template`)')
-    expect(keys).toContain('static.template')
+  test('both scripts and the template of a component', () => {
+    const { keeps, isDynamic } = analyzeTemplate(
+      `{{ $t('template') }}`,
+      `<script>export const title = t => t('script')</script><script setup lang="ts">t('setup' as string)</script>`
+    )
+    expect(keeps('template', 'script', 'setup', 'other')).toEqual(['template', 'script', 'setup'])
+    expect(isDynamic).toBe(false)
   })
 
-  test('marks template literal with expressions as dynamic', async () => {
-    const { hasDynamic } = await extractKeysFromScript('t(`prefix.${suffix}`)')
-    expect(hasDynamic).toBe(true)
+  test('all messages below the key of `tm()`', () => {
+    const keys = ['nav', 'nav.home', 'nav.sub.about', 'navigation', 'other']
+    const used = ['nav', 'nav.home', 'nav.sub.about']
+    expect(analyze(`tm('nav')`, 'src/page.js').keeps(...keys)).toEqual(used)
+    expect(analyze(`tm(key ?? 'nav')`, 'src/page.js').keeps(...keys)).toEqual(used)
+    expect(analyze(`(tm as any)('nav')`, 'src/page.ts').keeps(...keys)).toEqual(used)
+    expect(analyzeTemplate(`<p v-for="item in $tm('nav')" />`).keeps(...keys)).toEqual(used)
   })
 
-  test('extracts from member expression: i18n.t()', async () => {
-    const { keys } = await extractKeysFromScript(`i18n.t('member.key')`)
-    expect(keys).toContain('member.key')
+  test('all messages below the key of `tm()` that is put together', () => {
+    const { keeps } = analyze('tm(`pages.${page}.nav`)', 'src/page.js')
+    expect(keeps('pages.a.nav.home', 'pages.a.title')).toEqual(['pages.a.nav.home'])
   })
 
-  test('extracts from this.$t()', async () => {
-    const { keys } = await extractKeysFromScript(`this.$t('options.api')`)
-    expect(keys).toContain('options.api')
-  })
-
-  test('handles double quotes', async () => {
-    const { keys } = await extractKeysFromScript(`t("double.quoted")`)
-    expect(keys).toContain('double.quoted')
-  })
-
-  test('handles multiple calls in same line', async () => {
-    const { keys } = await extractKeysFromScript(`
-      const a = t('key1')
-      const b = t('key2')
-    `)
-    expect(keys).toContain('key1')
-    expect(keys).toContain('key2')
-  })
-
-  test('analyzes TypeScript with decorators', async () => {
-    const { keys, hasDynamic } = await extractKeysFromScript(`
-      enum Size { Small, Large }
-      function identity<T>(value: T): T { return value }
-
-      @Component({ name: 'Decorated' })
-      export default class Decorated extends Vue {
-        @Prop() readonly size!: Size
-        accessor count = 0
-
-        label(key: string) {
-          return this.$t('decorated') + this.$t(identity(key))
-        }
-      }
-    `)
-    expect(keys).toEqual(['decorated'])
-    expect(hasDynamic).toBe(true)
-  })
-
-  test('handles empty script', async () => {
-    const { keys, hasDynamic } = await extractKeysFromScript('')
-    expect(keys).toEqual([])
-    expect(hasDynamic).toBe(false)
-  })
-})
-
-describe('extractKeysFromTemplate', () => {
-  test('extracts $t() from interpolation', () => {
-    const { keys } = extractKeysFromTemplate(`
-      <p>{{ $t('hello') }}</p>
-      <span>{{ t('world') }}</span>
-    `)
-    expect(keys).toContain('hello')
-    expect(keys).toContain('world')
-  })
-
-  test('extracts v-t directive (string)', () => {
-    const { keys } = extractKeysFromTemplate(`<p v-t="'greeting'"></p>`)
-    expect(keys).toContain('greeting')
-  })
-
-  test('extracts v-t directive (object path)', () => {
-    const { keys } = extractKeysFromTemplate(`<p v-t="{path: 'nav.title'}"></p>`)
-    expect(keys).toContain('nav.title')
-  })
-
-  test('extracts from bound attributes', () => {
-    const { keys } = extractKeysFromTemplate(`<input :placeholder="$t('form.name')">`)
-    expect(keys).toContain('form.name')
-  })
-
-  test('extracts with double quotes in t call', () => {
-    const { keys } = extractKeysFromTemplate(`<p>{{ $t("double.quote") }}</p>`)
-    expect(keys).toContain('double.quote')
-  })
-
-  test('handles empty template', () => {
-    const { keys } = extractKeysFromTemplate('')
-    expect(keys).toEqual([])
-  })
-
-  test('extracts multiple keys from complex template', () => {
-    const { keys } = extractKeysFromTemplate(`
-      <div>
-        <h1>{{ $t('page.title') }}</h1>
-        <p>{{ t('page.description') }}</p>
-        <button>{{ $t('actions.submit') }}</button>
-      </div>
-    `)
-    expect(keys).toContain('page.title')
-    expect(keys).toContain('page.description')
-    expect(keys).toContain('actions.submit')
-  })
-
-  test('detects dynamic key usage in template', () => {
-    const { hasDynamic } = extractKeysFromTemplate(`
-      <p>{{ $t('static') }}</p>
-      <p>{{ $t(dynamicKey) }}</p>
-    `)
-    expect(hasDynamic).toBe(true)
-  })
-
-  test('no dynamic when all keys are static', () => {
-    const { hasDynamic } = extractKeysFromTemplate(`
-      <p>{{ $t('static') }}</p>
-    `)
-    expect(hasDynamic).toBe(false)
+  test.each([
+    `t('page.404.list[0].title')`,
+    `t('page.404.list.0.title')`,
+    't(`page.404.list[${i}].title`)',
+    't(`page.${code}.list[${i + 1}]`)',
+    `tm('page.404.list')`
+  ])('an array: %s', content => {
+    const { keeps } = analyze(content, 'src/page.js')
+    expect(keeps('page.404.list', 'page.404.title')).toEqual(['page.404.list'])
   })
 })
 
-describe('analyzeVueSFC', () => {
-  test('extracts keys from both template and script', async () => {
-    const result = await analyzeVueSFC(`
-<template>
-  <p>{{ $t('template.key') }}</p>
-</template>
-<script setup>
-import { useI18n } from 'vue-i18n'
-const { t } = useI18n()
-t('script.key')
-</script>
-    `)
-    expect(result.keys).toContain('template.key')
-    expect(result.keys).toContain('script.key')
-    expect(result.hasDynamic).toBe(false)
+// By default, one of these keeps all messages
+describe('keys that are only known when the app runs', () => {
+  test.each([
+    '{{ $t(key) }}',
+    '{{ $t((key)) }}',
+    '{{ $t(`status.${status}`) }}',
+    `{{ $t('status.' + status) }}`,
+    `{{ $t(isOn ? 'on' : key) }}`,
+    `{{ $t({ a: 'on' }[key]) }}`,
+    '{{ $tc(key) }}',
+    '{{ $te(key) }}',
+    '{{ $tm(key) }}',
+    '<p :[$t(key)]="1" />',
+    '<p v-t="key" />',
+    '<p v-t="{ path: key }" />',
+    '<i18n-t :keypath="key" />',
+    '<i18n-t :keypath />',
+    '<i18n-t v-bind="props" />',
+    '<i18n-t v-bind="{ ...props }" />',
+    // `import { I18nT as Text } from 'vue-i18n'`
+    '<Text :keypath="key" />',
+    '<component :is="I18nT" :keypath="key" />',
+    '<p>[[ $t(key) ]]</p>'
+  ])('template: %s', content => {
+    expect(analyzeTemplate(content).isDynamic).toBe(true)
   })
 
-  test('detects dynamic keys in SFC', async () => {
-    const result = await analyzeVueSFC(`
-<template>
-  <p>{{ $t('static') }}</p>
-</template>
-<script setup>
-import { useI18n } from 'vue-i18n'
-import { ref } from 'vue'
-const { t } = useI18n()
-const key = ref('dynamic')
-t(key.value)
-</script>
-    `)
-    expect(result.keys).toContain('static')
-    expect(result.hasDynamic).toBe(true)
+  test.each([
+    't(key)',
+    't(...args)',
+    't(`status.${status}`)',
+    `t('status.' + status)`,
+    `t(key ?? 'on')`,
+    'i18n?.t?.(key)',
+    `i18n['t'](key)`,
+    'i18n.global.t.call(i18n.global, key)',
+    'i18n.global.t.apply(i18n.global, [key])',
+    'i18n.global.t.apply(i18n.global, args)',
+    'i18n.global.t.bind(i18n.global)(key)',
+    '(isGlobal ? i18n.global.t : translate)(key)',
+    '(isGlobal ? translate : i18n.global.t)(key)',
+    '(props.t ?? translate)(key)',
+    '(props.translate ?? t)(key)',
+    'keys.map(t)',
+    'tm(key)',
+    'h(I18nT, { keypath: key })',
+    'h(I18nT, props)',
+    `h('i18n-t', { ...props })`,
+    `defineComponent({ template: '<p>{{ $t(key) }}</p>' })`,
+    '<I18nT keypath={key} />',
+    '<Text keypath={key} />',
+    '<I18nT {...props} />'
+  ])('script: %s', content => {
+    expect(analyze(content, 'src/page.jsx').isDynamic).toBe(true)
   })
 
-  test('handles SFC with template only', async () => {
-    const result = await analyzeVueSFC(`
-<template>
-  <p>{{ $t('only.template') }}</p>
-</template>
-    `)
-    expect(result.keys).toContain('only.template')
-    expect(result.hasDynamic).toBe(false)
+  test.each(['(t as any)(key)', 't!(key)', 't<string>(key)'])('TypeScript: %s', content => {
+    expect(analyze(content, 'src/page.ts').isDynamic).toBe(true)
   })
+
+  test('a template in another file', () => {
+    expect(analyze('<template src="./page.html" />', 'src/page.vue').isDynamic).toBe(true)
+  })
+})
+
+describe('calls without the key of a message', () => {
+  test.each([
+    '{{ $d(date) }} {{ d(date) }}',
+    '{{ $n(price) }} {{ n(price) }}',
+    '{{ count(items) }}',
+    '<p @click="submit(form)" />',
+    `<p>This is text (and so is this). It can't(!) be a call</p>`,
+    '<my-list v-bind="props" />'
+  ])('template: %s', content => {
+    expect(analyzeTemplate(content).isDynamic).toBe(false)
+  })
+
+  test.each([
+    `d(new Date(), 'short')`,
+    `n(100, 'currency')`,
+    'emit(name)',
+    't()',
+    'const { keypath } = props',
+    'const list = <MyList {...props} />',
+    `const example = 'Call t(key)'`
+  ])('script: %s', content => {
+    expect(analyze(content, 'src/page.js').isDynamic).toBe(false)
+  })
+})
+
+// A key can reach `t()` through a variable. This matters with `dynamicKeyStrategy: 'ignore'`
+describe('strings', () => {
+  test.each([
+    `const items = [{ label: 'nav.home' }]`,
+    `const key = isOn ? 'nav.home' : undefined`,
+    `const titles = { 'nav.home': 1 }`,
+    '<my-link title-key="nav.home" />'
+  ])('are keys: %s', content => {
+    expect(analyze(content, 'src/page.jsx').keeps('nav.home', 'nav.about')).toEqual(['nav.home'])
+  })
+
+  test('are keys in the attributes of a template', () => {
+    expect(analyzeTemplate('<my-link title-key="nav.home" />').keeps('nav.home')).toHaveLength(1)
+  })
+
+  test('are keys in a block such as `<route>`, but its calls are not looked at', () => {
+    const { keeps, isDynamic } = analyze(
+      '<route lang="yaml">\nmeta:\n  title: nav.home\n</route>\n<docs>Use `$t(key)`</docs>',
+      'src/page.vue'
+    )
+    expect(keeps('nav.home', 'nav.about')).toEqual(['nav.home'])
+    expect(isDynamic).toBe(false)
+  })
+
+  test('have keys in them', () => {
+    const { keeps } = analyze(
+      `const title = 'See nav.home, 菜单.首页 (1.5.2)', label = '$t:close', time = 'at: now'`,
+      'src/page.js'
+    )
+    const keys = ['nav.home', '菜单.首页', 'close']
+    expect(keeps(...keys, 'nav', '1.5.2', 'now', 'label')).toEqual(keys)
+  })
+
+  test('are the start of other keys if they have a dot', () => {
+    const keys = ['nav.menu.home', 'nav.menus', 'page.title', 'page', 'other']
+    const script = `const menu = 'nav.menu', page = 'page.'; t(page + name)`
+    expect(analyze(script, 'src/page.js').keeps(...keys)).toEqual(['nav.menu.home', 'page.title'])
+  })
+
+  // it is often used for other things
+  test('are no start of other keys if they are a single word, except for `tm()`', () => {
+    const keys = ['nav', 'nav.home', 'navigation']
+    expect(analyze(`const menu = 'nav'; t(menu)`, 'src/page.js').keeps(...keys)).toEqual(['nav'])
+    expect(analyze(`const menu = 'nav'; tm(menu)`, 'src/page.js').keeps(...keys)).toEqual([
+      'nav',
+      'nav.home'
+    ])
+  })
+
+  test.each(['<p>hello</p>', '<p v-for="hello of items" />', '<p>{{ hello }}</p>'])(
+    'are no keys: %s',
+    content => {
+      expect(analyzeTemplate(content).keeps('hello')).toEqual([])
+    }
+  )
+
+  test('are no keys in an `<i18n>` block', () => {
+    const block = '<i18n>{ "en": { "nav.home": "nav.about" } }</i18n>'
+    expect(analyze(block, 'src/page.vue').keeps('nav.home', 'nav.about')).toEqual([])
+  })
+
+  // Otherwise, a file with the type of all keys would keep all messages
+  test.each([`type Key = 'nav.home'`, `interface Keys { key: 'nav.home' }`, `import 'nav.home'`])(
+    'are no keys: %s',
+    content => {
+      expect(analyze(content, 'src/page.ts').keeps('nav.home')).toEqual([])
+    }
+  )
+})
+
+describe('strings that are put together', () => {
+  const keys = ['status.on', 'status.list.on', 'page.status.title', 'statuses', 'other']
+
+  test.each([
+    ['const key = `status.${status}`', ['status.on', 'status.list.on']],
+    [`const key = 'status.' + status`, ['status.on', 'status.list.on']],
+    [`const key = 'status.' + list + '.on'`, ['status.list.on']],
+    ['const key = `status.${list}.on`', ['status.list.on']],
+    ["const key = `status.${'list.' + status}`", ['status.list.on']],
+    // the first part can be empty
+    [`const key = prefix + 'status.on'`, ['status.on']],
+    // it could be any key, unless it is passed to `t()`
+    ['const key = `${page}.title`', []],
+    ['t(`${page}.status.title`)', ['page.status.title']],
+    ['t(`${page}${title}`)', []],
+    ['t(`${page}.${title}`)', []]
+  ])('%s', (content, used) => {
+    expect(analyze(content, 'src/page.js').keeps(...keys)).toEqual(used)
+  })
+})
+
+describe('other names of the functions', () => {
+  test.each([
+    'const { t: translate } = useI18n()',
+    'const { t: translate = fallback } = useI18n()',
+    'const translate = i18n.global.t',
+    'const translate = i18n.global.t.bind(i18n.global)',
+    'let translate; translate = i18n.global.t',
+    'const translate = props.t ?? i18n.global.t',
+    'const show = (item, translate = i18n.global.t) => item',
+    `import { t as translate } from './i18n'`,
+    `import t from './i18n'; const translate = t`,
+    'const t = useTranslate(); const translate = t',
+    'const { t: first } = useI18n(); const translate = first'
+  ])('%s', content => {
+    expect(analyze(`${content}; translate(key)`, 'src/page.js').isDynamic).toBe(true)
+    expect(analyze(`${content}; translate('key')`, 'src/page.js').isDynamic).toBe(false)
+    const script = `<script setup>${content}</script>`
+    expect(analyzeTemplate('{{ translate(key) }}', script).isDynamic).toBe(true)
+  })
+
+  test('of `tm()`', () => {
+    const { keeps } = analyze(`const { tm: messages } = useI18n(); messages('nav')`, 'src/page.js')
+    expect(keeps('nav.home')).toEqual(['nav.home'])
+  })
+
+  test('of `tm()` and `t()` in two functions', () => {
+    const { keeps } = analyze(
+      `function a({ tm: get }) { get('nav') } function b({ t: get }) { get('title') }`,
+      'src/page.js'
+    )
+    expect(keeps('nav.home')).toEqual(['nav.home'])
+  })
+
+  test('of a parameter', () => {
+    const content = '(t, key) => { const translate = t; return translate(key) }'
+    expect(analyze(content, 'src/page.js').isDynamic).toBe(true)
+  })
+
+  test.each([
+    'export const messages = i18n.global.tm',
+    'export default { messages: i18n.global.tm }',
+    'const messages = keys.map(tm)'
+  ])('of `tm()`, whose key cannot be known: %s', content => {
+    const { keeps } = analyze(`const keys = ['nav']; ${content}`, 'src/i18n.js')
+    expect(keeps('nav.home')).toEqual(['nav.home'])
+  })
+
+  // their calls in the other file cannot be known
+  test.each([
+    'export const translate = i18n.global.t',
+    'export const { t: translate } = i18n.global',
+    'const { t } = i18n.global; export { t as translate }',
+    `export { t as translate } from './i18n'`,
+    `import t from './i18n'; export const i18n = { translate: t }`,
+    'const { t } = i18n.global; export default t',
+    'export const useTranslate = () => { const { t } = useI18n(); return { translate: t } }',
+    'const { t } = useI18n(); provide(key, { translate: t })',
+    'app.config.globalProperties.$translate = i18n.global.t',
+    'export class Page { translate = i18n.global.t }'
+  ])('that another file can use: %s', content => {
+    expect(analyze(content, 'src/i18n.ts').isDynamic).toBe(true)
+  })
+
+  test.each([
+    'export const { t } = i18n.global',
+    'export const t = i18n.global.t',
+    'const { t, tm } = i18n.global; export { t as $t, tm }',
+    'app.config.globalProperties.$t = i18n.global.t',
+    'export const useTranslate = () => { const { t } = useI18n(); return { t } }',
+    `updateMessages(translation, messages); emit('translation', messages)`,
+    'export const animation = { from: 0, to: start + end.t }',
+    // `t` is another variable here
+    'export const tasks = list.map(t => ({ id: t.id, task: t, first: t ?? null }))',
+    'export function animate(t: number) { state.time = t }'
+  ])('not in: %s', content => {
+    expect(analyze(content, 'src/i18n.ts').isDynamic).toBe(false)
+  })
+})
+
+describe('sources without an AST', () => {
+  const analyzePug = (content: string) =>
+    analyze(`<template lang="pug">\n${content}\n</template>`, 'src/page.vue')
+
+  test.each([
+    `p {{ $t('nav.home') }}`,
+    `p(:title="$t('nav.home')")`,
+    `p(:title='$t("nav.home")')`,
+    `p(v-t="'nav.home'")`,
+    'i18n-t(keypath="nav.home")',
+    `i18n-t(:keypath="'nav.home'")`
+  ])('Pug: %s', content => {
+    const { keeps, isDynamic } = analyzePug(content)
+    expect(keeps('nav.home', 'nav.about')).toEqual(['nav.home'])
+    expect(isDynamic).toBe(false)
+  })
+
+  test.each([
+    'p {{ $t(key) }}',
+    'p {{ $t?.(key) }}',
+    'p {{ $t<string>(key) }}',
+    'p {{ $t(`status.${status}`) }}',
+    `p {{ $t('status.' + status) }}`,
+    `p(:title='$t(key)')`,
+    'p(v-for="title in keys.map($t)")',
+    'p {{ keys.map($i18n.t, x) }}',
+    'p(v-t="key")',
+    'i18n-t(:keypath="key")',
+    'i18n-t(tag="p" v-bind="props")'
+  ])('Pug, only known when the app runs: %s', content => {
+    expect(analyzePug(content).isDynamic).toBe(true)
+  })
+
+  test.each(['p {{ keys.map(get) }} {{ keys.join($t) }}', 'my-list(v-bind="props")'])(
+    'Pug, without the key of a message: %s',
+    content => {
+      expect(analyzePug(content).isDynamic).toBe(false)
+    }
+  )
+
+  test('Pug: other names of the functions', () => {
+    const script = '<script setup>const { t: $tr, tm: messages } = useI18n()</script>'
+    const analyzePugWithNames = (content: string) =>
+      analyze(`${script}\n<template lang="pug">\n${content}\n</template>`, 'src/page.vue')
+    expect(analyzePugWithNames('p {{ $tr(key) }}').isDynamic).toBe(true)
+    expect(analyzePugWithNames(`p {{ $tr('key') }}`).isDynamic).toBe(false)
+    expect(analyzePugWithNames(`p {{ messages('nav') }}`).keeps('nav.home')).toHaveLength(1)
+    expect(analyzePugWithNames('p {{ keys.map($tr) }}').isDynamic).toBe(true)
+    const { keeps } = analyzePugWithNames(`p {{ ['nav'].map(messages) }}`)
+    expect(keeps('nav.home')).toEqual(['nav.home'])
+  })
+
+  test('Pug: `tm()` and strings that are put together', () => {
+    const { keeps } = analyzePug(
+      "p(v-for='item in $tm(\"nav\")') {{ $t(`status.${status}`) }} {{ $t('page_' + page) }}"
+    )
+    const keys = ['nav.home', 'status.on', 'page_home', 'other']
+    expect(keeps(...keys)).toEqual(['nav.home', 'status.on', 'page_home'])
+  })
+
+  test('a script that cannot be parsed', () => {
+    const { keeps, isDynamic } = analyze(`const = t('nav.home'); t(key)`, 'src/page.js')
+    expect(keeps('nav.home', 'nav.about')).toEqual(['nav.home'])
+    expect(isDynamic).toBe(true)
+  })
+
+  test.each([
+    ['src/menu.json', '[{ "title": "nav.home" }, { "title": "two words" }, { "title": "首页" }]'],
+    ['src/menu.yaml', `titles: [首页, "two words", nav.home]`]
+  ])('other formats, such as the file of a menu: %s', (file, content) => {
+    const used = ['nav.home', 'two words', '首页']
+    expect(analyze(content, file).keeps(...used, 'nav.about')).toEqual(used)
+  })
+})
+
+// Some of these took many seconds, as the same text was looked at again and again
+test('long strings and expressions', () => {
+  const list = Array.from({ length: 30_000 }, (_, i) => `["k${i}",${i}]`)
+  const path = '1.5.25 '.repeat(100_000)
+  const hex = 'a1'.repeat(200_000)
+  const sum = Array.from({ length: 200 }, (_, i) => `'a${i}.' + b${i}`).join(' + ')
+  const { keeps } = analyze(
+    `const list = JSON.parse('[${list.join()}]'), path = 'M${path}', hex = '${hex}', sum = ${sum}
+    t(\`\${a}\${b}\${c}\${d}\${e}.title\`)`,
+    'src/page.js'
+  )
+  const keys = Array.from({ length: 1000 }, (_, i) => `a.long.key.of.message.${i}.description.text`)
+  expect(keeps(...keys)).toEqual([])
 })

@@ -10,7 +10,8 @@ export interface TreeShakingOptions {
   /**
    * Strategy when dynamic key usage (e.g., `t(variable)`) is detected.
    * - `'keep-all'`: Disable tree-shaking and keep all keys (safe default).
-   * - `'ignore'`: Continue tree-shaking despite dynamic keys (risky, use with `safelist`).
+   * - `'ignore'`: Continue tree-shaking despite dynamic keys. Keys that are in the source files as a string are kept,
+   *   and others need `safelist`.
    * @default 'keep-all'
    */
   dynamicKeyStrategy?: 'keep-all' | 'ignore'

@@ -12,8 +12,8 @@ import { genImport, genSafeVariableName } from 'knitwork'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import { dirname, parse as parsePath, resolve } from 'node:path'
-import { join, normalize } from 'pathe'
-import { globSync, isDynamicPattern } from 'tinyglobby'
+import { isAbsolute, join, normalize } from 'pathe'
+import { escapePath, globSync, isDynamicPattern } from 'tinyglobby'
 import { parse } from 'vue/compiler-sfc'
 import { checkVuePlugin, error, getVitePlugin, raiseError, resolveNamespace, warn } from '../utils'
 import { getVueCompiler, parseVueRequest } from '../vue'
@@ -189,13 +189,7 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
   function findResources({ inModules }: { inModules: boolean }): Map<string, string> {
     const resources = new Map<string, string>()
     for (const pattern of opts.include || []) {
-      const paths = globSync(pattern, {
-        // The default is the folder that was the current one when `tinyglobby` was loaded
-        cwd: process.cwd(),
-        ignore: inModules ? opts.exclude : excludeModules(pattern),
-        expandDirectories: false,
-        absolute: true
-      })
+      const paths = search(pattern, inModules ? opts.exclude : excludeModules(pattern))
       for (const path of paths.sort(compareResourcePaths)) {
         if (!canHaveMessages(path)) continue
         // Editors create a file empty, so wait for its messages, unless it is there from the start
@@ -956,6 +950,35 @@ function getBaseDir(pattern: string): string {
 }
 
 /**
+ * Find the files, or the folders, that a pattern matches. `tinyglobby` compares their paths from `cwd`, and there
+ * `../*\/locales/*.json` does not match `locales/en.json` (#858). So if a pattern starts above the current folder, search
+ * from where it starts
+ */
+function search(
+  pattern: string,
+  ignore: string[] = [],
+  options: { onlyDirectories?: boolean } = {}
+): string[] {
+  // The default of `cwd` is the folder that was the current one when `tinyglobby` was loaded
+  const current = normalize(process.cwd())
+  let cwd = current
+  for (const item of [pattern, ...ignore]) {
+    // For `/**`, `getBaseDir()` returns an empty string, so add the slash of the root
+    const dir = normalize(resolve(getBaseDir(item) + (isAbsolute(item) ? '/' : '')))
+    if (isInside(cwd, dir)) cwd = dir
+  }
+  const fromCwd = (item: string) =>
+    cwd === current || isAbsolute(item) ? item : `${escapePath(current)}/${item}`
+  return globSync(fromCwd(pattern), {
+    ...options,
+    cwd,
+    ignore: ignore.map(fromCwd),
+    expandDirectories: false,
+    absolute: true
+  })
+}
+
+/**
  * Find the folders where the last wildcards of a pattern start, so that new files in them can match it, such as
  * each `locales` folder of `/packages/*\/locales/**`
  */
@@ -964,13 +987,7 @@ function findResourceDirs(pattern: string, ignore: string[]): string[] {
   while (isDynamicPattern(parts.at(-1) ?? '')) parts.pop()
   const dir = parts.join('/')
   if (!isDynamicPattern(dir)) return [normalize(resolve(dir))]
-  return globSync(dir, {
-    cwd: process.cwd(),
-    ignore,
-    onlyDirectories: true,
-    expandDirectories: false,
-    absolute: true
-  }).map(path => path.replace(/\/$/, ''))
+  return search(dir, ignore, { onlyDirectories: true }).map(path => path.replace(/\/$/, ''))
 }
 
 /** Find the folders that have a `node_modules` folder in them, of the given ones and those above them */

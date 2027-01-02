@@ -9,9 +9,17 @@ import { createFilter } from '@rollup/pluginutils'
 import createDebug from 'debug'
 import { promises as fs } from 'node:fs'
 import { dirname, normalize, parse as parsePath, relative, resolve } from 'pathe'
-import { glob } from 'tinyglobby'
 import { parse } from 'vue/compiler-sfc'
-import { checkVuePlugin, error, getVitePlugin, raiseError, resolveNamespace, warn } from '../utils'
+import {
+  checkVuePlugin,
+  error,
+  getVitePlugin,
+  raiseError,
+  resolveNamespace,
+  search,
+  startsOutside,
+  warn
+} from '../utils'
 import { getVueCompiler, parseVueRequest } from '../vue'
 import {
   findLocales,
@@ -757,18 +765,16 @@ function compareResourcePaths(a: string, b: string): number {
 
 /** Finds the files that `include` matches, without those that `exclude` matches, as the transform filter does */
 export async function findResources(include: string[], exclude?: string[]): Promise<string[]> {
-  const resources = new Set<string>()
+  const found = new Map<string, string[]>()
   for (const inc of include) {
-    const paths = await glob(inc, {
-      // tinyglobby 0.2.16 takes its default `cwd` on import
-      cwd: process.cwd(),
-      expandDirectories: false,
-      absolute: true,
-      ignore: exclude
-    })
-    for (const path of paths.sort(compareResourcePaths)) resources.add(path)
+    found.set(inc, (await search(inc, exclude)).sort(compareResourcePaths))
   }
-  return [...resources]
+  // With `['../*/locales/*.json', 'locales/*.json']`, the files of the app come last, so that they override the others
+  const own = new Set([...found].flatMap(([inc, paths]) => (startsOutside(inc) ? [] : paths)))
+  const resources = [...found].flatMap(([inc, paths]) =>
+    startsOutside(inc) ? paths.filter(path => !own.has(path)) : paths
+  )
+  return [...new Set(resources)]
 }
 
 async function generateBundleResources(

@@ -1,9 +1,8 @@
-import { escapePath, glob } from 'tinyglobby'
+import { escapePath } from 'tinyglobby'
 import { promises as fs } from 'node:fs'
 import { isAbsolute, posix, sep } from 'node:path'
 import createDebug from 'debug'
-import { resolveNamespace } from '../utils'
-import { warn } from '../utils/log'
+import { getBaseDir, RE_EXCLUSION, resolveNamespace, search, warn } from '../utils'
 import { analyzeFile } from './key-analyzer'
 import { findResources, RE_RESOURCE_FORMAT } from './resource'
 
@@ -12,6 +11,9 @@ import type { UsedKeysCollector } from './collector'
 import type { ResolvedOptions } from './options'
 
 const debug = createDebug(resolveNamespace('tree-shaking'))
+
+// Type declarations have no code, but can list all keys
+const IGNORED_FILES = ['**/node_modules/**', '**/*.d.{ts,mts,cts}']
 
 /**
  * Makes an absolute pattern relative to the current folder, as `tinyglobby` escapes the name of this folder for relative
@@ -27,7 +29,7 @@ function toRelativePattern(pattern: string): string {
     .map(folder => posix.relative(folder, path))
     .sort((a, b) => a.length - b.length)
   // A name that starts with `!` does not leave out files
-  return relative.replace(/^!(?!\()/, '\\!')
+  return relative.replace(RE_EXCLUSION, '\\!')
 }
 
 export function treeShakingPlugin(
@@ -41,28 +43,31 @@ export function treeShakingPlugin(
   async function scanSources(): Promise<boolean> {
     const { treeShaking, include = [], exclude, defaultSFCLang } = resolvedOptions
     const scanPatterns = treeShaking?.scanPatterns
-    // A pattern that starts with `!` leaves out files
     const patterns = scanPatterns
       ? [scanPatterns].flat().map(item => item.replace(/[^!].*/, toRelativePattern))
       : ['src/**/*.{vue,ts,js,tsx,jsx}']
 
     debug('scanning patterns:', patterns)
 
-    // The default pattern is relative to the project. For the option, pass the current folder, as tinyglobby
-    // 0.2.16 takes its default `cwd` on import
+    // The default pattern is relative to the project, and those of the option to the current folder
     const cwd = scanPatterns ? process.cwd() : projectRoot
-    const files = await glob(patterns, {
-      cwd,
-      // Type declarations have no code, but can list all keys
-      ignore: ['**/node_modules/**', '**/*.d.{ts,mts,cts}'],
-      expandDirectories: false,
-      absolute: true
-    })
+    const exclusions = patterns.filter(item => RE_EXCLUSION.test(item)).map(item => item.slice(1))
+    const files = new Set<string>()
+    for (const pattern of patterns) {
+      if (RE_EXCLUSION.test(pattern)) continue
+      const ignored = [...exclusions, ...IGNORED_FILES]
+      // `**` only goes through the current folder, and the pattern can start above it. There, it can ask for files in
+      // `node_modules`, such as `../*/node_modules/ui/src/*.js`
+      if (!pattern.includes('node_modules')) {
+        ignored.push(...IGNORED_FILES.map(item => posix.join(getBaseDir(pattern), item)))
+      }
+      for (const file of await search(pattern, ignored, cwd)) files.add(file)
+    }
 
-    debug(`found ${files.length} source files to scan`)
+    debug(`found ${files.size} source files to scan`)
 
     // Without this, all messages would be removed, for example if the sources are not in `src` of the project
-    if (files.length === 0) {
+    if (files.size === 0) {
       warn(
         `Tree-shaking: no source files found for ${JSON.stringify(patterns)} in ${cwd}. All keys will be preserved.`
       )

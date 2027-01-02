@@ -959,12 +959,13 @@ function search(
   ignore: string[] = [],
   options: { onlyDirectories?: boolean } = {}
 ): string[] {
-  // The default of `cwd` is the folder that was the current one when `tinyglobby` was loaded
-  const current = normalize(process.cwd())
+  // The default of `cwd` is the folder that was the current one when `tinyglobby` was loaded. `normalize()` would make the
+  // drive letter of Windows upper case, but the ids of the bundlers have it as it is in the current folder
+  const current = process.cwd().replaceAll('\\', '/')
   let cwd = current
   for (const item of [pattern, ...ignore]) {
     // For `/**`, `getBaseDir()` returns an empty string, so add the slash of the root
-    const dir = normalize(resolve(getBaseDir(item) + (isAbsolute(item) ? '/' : '')))
+    const dir = resolve(getBaseDir(item) + (isAbsolute(item) ? '/' : '')).replaceAll('\\', '/')
     if (isInside(cwd, dir)) cwd = dir
   }
   const fromCwd = (item: string) =>

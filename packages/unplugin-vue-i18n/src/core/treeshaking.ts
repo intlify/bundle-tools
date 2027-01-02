@@ -18,9 +18,10 @@ const debug = createDebug(resolveNamespace('tree-shaking'))
  */
 function toRelativePattern(pattern: string): string {
   if (!isAbsolute(pattern)) return pattern
-  // On Windows, `path.resolve()` separates the folders with `\`, which can also be an escape
-  const path = sep === '\\' ? pattern.replace(/\\(?![()[\]{}!+@])/g, '/') : pattern
-  return posix.relative(process.cwd().replaceAll(sep, '/'), path)
+  // On Windows, `path.resolve()` separates the folders with `\`. After a `/`, it is an escape
+  const path = pattern.replace(/^[^/]+/, folders => folders.replaceAll('\\', '/'))
+  // A name that starts with `!` does not leave out files
+  return posix.relative(process.cwd().replaceAll(sep, '/'), path).replace(/^!(?!\()/, '\\!')
 }
 
 export function treeShakingPlugin(

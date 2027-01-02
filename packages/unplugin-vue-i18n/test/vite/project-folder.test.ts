@@ -15,7 +15,8 @@ const files = {
   'src/locales/it.json5': "{ hello: 'ciao {name}' }",
   'src/(shop)+[id]/de.yaml': "hello: 'hallo {name}'\n",
   'src/pages/[id].js': "t('hello')\n",
-  'src/pages/i.js': "t('bye')\n"
+  'src/pages/i.js': "t('bye')\n",
+  '!main.js': "t('bye')\n"
 }
 for (const [file, content] of Object.entries(files)) {
   fs.mkdirSync(join(root, dirname(file)), { recursive: true })
@@ -88,6 +89,7 @@ describe('a project in a folder with special characters in its name', () => {
     { name: 'default', scanPatterns: undefined, keys: ['hello', 'bye'] },
     { name: 'absolute', scanPatterns: [pages], keys: ['hello', 'bye'] },
     { name: 'escaped', scanPatterns: [idPage], keys: ['hello'] },
+    { name: 'a name with !', scanPatterns: [resolve(root, '!main.js')], keys: ['bye'] },
     { name: 'excluded', scanPatterns: [pages, `!${idPage}`], keys: ['bye'] },
     { name: 'excluded absolute', scanPatterns: [pages, `!${resolve(root, idPage)}`], keys: ['bye'] }
   ])('keeps the messages that its sources use: $name', async ({ scanPatterns, keys }) => {

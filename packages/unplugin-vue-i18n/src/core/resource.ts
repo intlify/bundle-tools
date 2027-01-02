@@ -589,11 +589,11 @@ export function resourcePlugin(opts: ResolvedOptions, meta: UnpluginContextMeta)
         return true
       }
 
-      // locale resource
+      // locale resource. On Windows, its id has `\`
       return (
         supportedFileExtensionsRE.test(filename) &&
         filter(filename) &&
-        (resourcePaths.has(id) || isLinkedResource(id))
+        (resourcePaths.has(normalizeResourcePath(id)) || isLinkedResource(id))
       )
     },
 

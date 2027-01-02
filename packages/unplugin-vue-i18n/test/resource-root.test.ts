@@ -25,7 +25,8 @@ test('empty locale resource is treated as an empty object', async () => {
 
 test('non-object locale resource fails the build with the file name', async () => {
   await expect(bundleMessages('./fixtures/locales-scalar/**')).rejects.toThrowError(
-    /but got a string in .*locales-scalar\/ja\.yaml/
+    // on Windows, webpack and Rspack give the path with `\`
+    /but got a string in .*locales-scalar[\\/]ja\.yaml/
   )
 })
 

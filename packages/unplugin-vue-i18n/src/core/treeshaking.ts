@@ -5,6 +5,7 @@ import createDebug from 'debug'
 import { resolveNamespace } from '../utils'
 import { warn } from '../utils/log'
 import { analyzeFile } from './key-analyzer'
+import { findResources, RE_RESOURCE_FORMAT } from './resource'
 
 import type { UnpluginOptions } from 'unplugin'
 import type { UsedKeysCollector } from './collector'
@@ -38,7 +39,7 @@ export function treeShakingPlugin(
 
   /** Finds the keys that the source files use. Gives `false` if it cannot know them all */
   async function scanSources(): Promise<boolean> {
-    const treeShaking = resolvedOptions.treeShaking
+    const { treeShaking, include = [], exclude, defaultSFCLang } = resolvedOptions
     const scanPatterns = treeShaking?.scanPatterns
     // A pattern that starts with `!` leaves out files
     const patterns = scanPatterns
@@ -69,19 +70,24 @@ export function treeShakingPlugin(
     }
 
     const failed: string[] = []
-    for (const file of files) {
+    const analyze = async (file: string, isLocale = false) => {
       try {
         const content = await fs.readFile(file, 'utf-8')
-        analyzeFile(content, file, collector)
+        analyzeFile(content, file, collector, { isLocale, defaultSFCLang })
       } catch (err) {
         debug(`failed to analyze file: ${file}`, err)
         failed.push(file)
       }
     }
+    for (const file of files) await analyze(file)
+    // The messages can use others, too: `@:menu.home`
+    for (const file of await findResources(include, exclude)) {
+      if (RE_RESOURCE_FORMAT.test(file)) await analyze(file, true)
+    }
     // The keys of these files are not known
     if (failed.length > 0) {
       warn(
-        `Tree-shaking: failed to analyze ${failed.length} source file(s), such as ${failed[0]}. All keys will be preserved.`
+        `Tree-shaking: failed to analyze ${failed.length} file(s), such as ${failed[0]}. All keys will be preserved.`
       )
       return false
     }

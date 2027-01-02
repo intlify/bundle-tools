@@ -122,6 +122,6 @@ describe('tree-shaking', () => {
       return readFile(...args)
     })
     expect(await build()).toMatchObject({ bundle: all, file: all })
-    expect(warn.mock.calls.flat().join(' ')).toContain('failed to analyze 1 source file')
+    expect(warn.mock.calls.flat().join(' ')).toContain('failed to analyze 1 file')
   })
 })

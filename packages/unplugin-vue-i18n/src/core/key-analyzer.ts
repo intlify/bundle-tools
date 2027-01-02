@@ -1,6 +1,8 @@
+import { parseYAML } from '@intlify/bundle-utils'
 import createDebug from 'debug'
 import { babelParse, parse, walk } from 'vue/compiler-sfc'
 import { resolveNamespace } from '../utils'
+import { joinParts, UNKNOWN } from './collector'
 
 import type { UsedKeysCollector } from './collector'
 
@@ -28,6 +30,9 @@ const RE_TEXT_CALL =
 const RE_TEXT_CALLBACK = /\.(\w+)\(\s*(?:[\w$]+\??\.)*([\w$]+)\s*[,)]/g
 // an object with the props of `<i18n-t>`
 const RE_TEXT_PROPS = /(?:i18n-t|[iI]18nT|[Tt]ranslation)[\s(][\s\S]*?[\s(]v-bind\s*=/
+// a link to another message: `@:menu.home`, `@.lower:menu['home']` or `@:{'two words'}`. The groups are the key, and the text
+// in quotes. Without them, the key is a variable: `@:{name}`
+const RE_LINK = /@(?:\.[^\s:@]+)?:\t*(?:([^ \t\r\n{@|()]+)|\{\s*'((?:[^'\\]|\\['\\])+)'\s*\}|\{)/g
 // the other nodes of TypeScript are types
 const RE_TS_WITH_CODE =
   /^TS(?:(?:As|Satisfies|NonNull|Instantiation)Expression|TypeAssertion|Enum\w*|Module\w*|ExportAssignment|ParameterProperty)$/
@@ -51,12 +56,22 @@ const SCRIPT_PLUGINS: ParserPlugins = [
  *
  * Every string is such a key, as it can reach `t()` through a variable. So for a call, this only looks at whether its key
  * is known. If not, the file has dynamic keys.
+ *
+ * @param options.isLocale - Whether this is a file with messages. It uses the keys that they link to: `@:menu.home`
+ * @param options.defaultSFCLang - The format of an `<i18n>` block without `lang`
  */
-export function analyzeFile(content: string, file: string, collector: UsedKeysCollector): void {
+export function analyzeFile(
+  content: string,
+  file: string,
+  collector: UsedKeysCollector,
+  { isLocale = false, defaultSFCLang = 'json' } = {}
+): void {
   // the names of the functions in this file, such as `translate` for `t` after `const { t: translate } = useI18n()`
   const names = new Map<string, string>()
 
-  if (file.endsWith('.vue')) {
+  if (isLocale) {
+    analyzeLocale(content, file.split('.').at(-1)!)
+  } else if (file.endsWith('.vue')) {
     analyzeVueSFC()
   } else if (/\.[cm]?[jt]sx?$/.test(file)) {
     analyzeScripts([{ content, lang: file.split('.').at(-1) }])
@@ -98,7 +113,45 @@ export function analyzeFile(content: string, file: string, collector: UsedKeysCo
 
     // such as the title of a page in a `<route>` block
     for (const block of customBlocks) {
-      if (block.type !== 'i18n') addStrings(block.content)
+      if (block.type === 'i18n') analyzeLocale(block.content, block.lang ?? defaultSFCLang)
+      else addStrings(block.content)
+    }
+  }
+
+  /** Finds the keys that the messages of a locale file, or of an `<i18n>` block, link to */
+  function analyzeLocale(content: string, lang: string): void {
+    if (/^ya?ml$/.test(lang)) {
+      // the parser is slow, and most files have no links
+      if (!/@[.:\\]/.test(content)) return
+      content = JSON.stringify(parseYAML(content))
+    }
+    // JSON, and a block that is only the object of the messages, is an expression
+    const ast = parseCode(content, lang) ?? parseCode(`export default ${content}`, lang)
+    if (!ast) return analyzeText(content)
+
+    walk(ast, {
+      enter(node: AstNode, parent: AstNode | null) {
+        if (isString(node)) {
+          if (!parent || !isConcatenation(parent)) analyzeLinks(joinParts(getParts(node)))
+        } else if (isLinkedCall(node)) {
+          analyzeCode(node.arguments[0])
+          readKey(node.arguments[0])
+        }
+      }
+    })
+  }
+
+  /** Finds the keys that a message links to */
+  function analyzeLinks(message: string): void {
+    for (const [, path, text] of message.matchAll(RE_LINK)) {
+      // vue-i18n ignores a no-break space around a key
+      const key = path?.trim() ?? text?.replace(/\\(.)/g, '$1')
+      if (key && !key.includes(UNKNOWN)) {
+        collector.addKey(key)
+      } else {
+        if (key) collector.addPattern([key], true)
+        markDynamic()
+      }
     }
   }
 
@@ -205,11 +258,9 @@ export function analyzeFile(content: string, file: string, collector: UsedKeysCo
       enter(this: { skip: () => void }, node: AstNode, parent: AstNode | null, prop: string) {
         const type = String(node.type)
         // a type is no code, and the path of an import is no key
-        if ((type.startsWith('TS') && !RE_TS_WITH_CODE.test(type)) || prop === 'source') {
-          return this.skip()
-        }
+        if (isType(node) || prop === 'source') return this.skip()
 
-        if (type === 'StringLiteral' || isConcatenation(node)) {
+        if (isString(node)) {
           // a part of a longer string is looked at with this one
           if (!parent || !isConcatenation(parent)) addParts(getParts(node))
         } else if (type === 'CallExpression' || type === 'OptionalCallExpression') {
@@ -250,6 +301,8 @@ export function analyzeFile(content: string, file: string, collector: UsedKeysCo
     ) {
       // `h(I18nT, props)`
       readProps(args[1])
+    } else if (isLinkedCall({ callee, arguments: args })) {
+      readKey(args[0])
     }
   }
 
@@ -352,6 +405,8 @@ export function analyzeFile(content: string, file: string, collector: UsedKeysCo
   }
 
   function addParts(parts: (string | undefined)[]): void {
+    // the string can be a message
+    analyzeLinks(joinParts(parts))
     if (!parts.includes(undefined)) return addString(parts.join(''))
     collector.addPattern(parts)
     // `prefix + 'menu.home'`, as the prefix can be empty
@@ -429,6 +484,15 @@ function getText(node: AstNode): string | undefined {
   const parts = getParts(node)
   return parts.includes(undefined) ? undefined : parts.join('')
 }
+
+const isType = ({ type }: AstNode): boolean =>
+  String(type).startsWith('TS') && !RE_TS_WITH_CODE.test(String(type))
+
+/** Whether this is `linked(key)` in a message that is a function */
+const isLinkedCall = ({ callee, arguments: args }: Partial<AstNode>): boolean =>
+  args?.length > 0 && (callee.name ?? getMemberName(callee)) === 'linked'
+
+const isString = (node: AstNode): boolean => node.type === 'StringLiteral' || isConcatenation(node)
 
 const isConcatenation = (node: AstNode): boolean =>
   node.type === 'TemplateLiteral' || (node.type === 'BinaryExpression' && node.operator === '+')

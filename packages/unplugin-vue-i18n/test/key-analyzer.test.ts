@@ -1,9 +1,9 @@
 import { createUsedKeysCollector } from '../src/core/collector'
 import { analyzeFile } from '../src/core/key-analyzer'
 
-function analyze(content: string, file: string) {
+function analyze(content: string, file: string, options?: Parameters<typeof analyzeFile>[3]) {
   const collector = createUsedKeysCollector({ dynamicKeyStrategy: 'ignore' })
-  analyzeFile(content, file, collector)
+  analyzeFile(content, file, collector, options)
   const keeps = (...keys: string[]) => keys.filter(key => collector.shouldKeepKey(key))
   return { keeps, isDynamic: collector.dynamicFiles.has(file) }
 }
@@ -388,6 +388,105 @@ describe('other names of the functions', () => {
     'export function animate(t: number) { state.time = t }'
   ])('not in: %s', content => {
     expect(analyze(content, 'src/i18n.ts').isDynamic).toBe(false)
+  })
+})
+
+describe('links between messages', () => {
+  const allKeys = ['menu.home', 'two words', "Don't", 'menu', 'flags.true', 'other']
+  function analyzeLocale(content: string, file = 'en.json') {
+    const { keeps, isDynamic } = analyze(content, `locales/${file}`, { isLocale: true })
+    return { keys: keeps(...allKeys), isDynamic }
+  }
+
+  test.each([
+    ['{ "a": "See @:menu.home" }', ['menu.home']],
+    ['{ "a": "@.lower:menu.home" }', ['menu.home']],
+    [`{ "a": "@:{'two words'}" }`, ['two words']],
+    [`{ "a": "one @:menu.home|two @:{'two words'}" }`, ['menu.home', 'two words']],
+    ['{ "a": "(@:menu.home)" }', ['menu.home']],
+    [`{ "a": ["@:menu['home']"] }`, ['menu.home']],
+    [String.raw`{ "a": "@:menu[\"home\"]" }`, ['menu.home']],
+    [`{ "a": "@:['menu'].home" }`, ['menu.home']],
+    ['{ "a": "@:flags[true]" }', ['flags.true']],
+    [String.raw`{ "a": "@:{ 'Don\\'t' }" }`, ["Don't"]],
+    // the escapes are those of the file, and vue-i18n ignores the no-break space
+    [String.raw`{ "a": "\u0040:menu\u002Ehome\u00a0{count}" }`, ['menu.home']],
+    // the text of a message is no key
+    ['{ "a": "other", "b": "mail@example.com", "c": "at @ other: now", "d": "@:" }', []]
+  ])('JSON: %s', (content, keys) => {
+    expect(analyzeLocale(content)).toEqual({ keys, isDynamic: false })
+  })
+
+  test.each([
+    ['a: See @:menu.home\nb: other # @:{name}', ['menu.home']],
+    ['{a: See @:menu.home,b: [See @:menu]}', ['menu.home', 'menu']],
+    [`a: '@:{''two words''}'`, ['two words']],
+    [`a: >-\n  See the @:{'two\n  words'}`, ['two words']],
+    ['a: "See @:menu\\\n  .home"', ['menu.home']],
+    ['a: "See @\\\n  :menu.home"', ['menu.home']],
+    ['a: other', []]
+  ])('YAML: %s', (content, keys) => {
+    expect(analyzeLocale(content, 'en.yaml')).toEqual({ keys, isDynamic: false })
+    expect(analyzeLocale(content, 'en.yml')).toEqual({ keys, isDynamic: false })
+  })
+
+  test.each([
+    [`{ a: '@:{\\'two words\\'}' }`, ['two words']],
+    ['{ a: `See @:menu.home ${name}` }', ['menu.home']],
+    [`{ a: '@:menu' + '.home', b: 'other' }`, ['menu.home']],
+    [`{ a: ({ linked }) => linked('menu.home') }`, ['menu.home']],
+    [`{ a: ctx => ctx.linked(ctx.named('n') ? 'menu.home' : 'two words') }`, allKeys.slice(0, 2)]
+  ])('JavaScript: %s', (content, keys) => {
+    const locale = `export default ${content}`
+    expect(analyzeLocale(locale, 'en.js')).toEqual({ keys, isDynamic: false })
+    expect(analyzeLocale(`${locale}\nexport type Key = 'other'`, 'en.ts').keys).toEqual(keys)
+    // a block can also be only the object
+    for (const block of [locale, content]) {
+      const { keeps } = analyze(`<i18n lang="ts">${block}</i18n>`, 'src/page.vue')
+      expect(keeps(...allKeys)).toEqual(keys)
+    }
+  })
+
+  test.each([
+    ['en.json', '{ "a": "@:{key}" }'],
+    ['en.json', '{ "a": "@.lower:{0}" }'],
+    ['en.yaml', 'a: See @:{key}'],
+    ['en.js', 'export default { a: `@:${key}` }'],
+    ['en.js', `export default { a: '@:{' + key + '}' }`],
+    ['en.js', `export default { a: ({ linked, named }) => linked(named('key')) }`]
+  ])('only known when the app runs: %s with %s', (file, content) => {
+    expect(analyzeLocale(content, file)).toEqual({ keys: [], isDynamic: true })
+  })
+
+  test.each(['`See @:${page}.home`', '({ linked, named }) => linked(`${named("page")}.home`)'])(
+    'only known in part: %s',
+    message => {
+      const content = `export const messages = { a: ${message} }`
+      const expected = { keys: ['menu.home'], isDynamic: true }
+      expect(analyzeLocale(content, 'en.ts')).toEqual(expected)
+      const { keeps, isDynamic } = analyze(content, 'src/i18n.ts')
+      expect({ keys: keeps(...allKeys), isDynamic }).toEqual(expected)
+    }
+  )
+
+  test('a file that cannot be parsed', () => {
+    const { keys } = analyzeLocale(`export default = { a: 'See @:menu.home' }`, 'en.js')
+    expect(keys).toEqual(['menu.home'])
+  })
+
+  test.each([
+    `<i18n>{ "en": { "a": "other @:menu" } }</i18n>`,
+    `<i18n global lang="yaml">\nen:\n  a: other @:menu\n</i18n>`,
+    `<script>i18n.global.mergeLocaleMessage('en', { a: 'See @:menu' })</script>`,
+    '<script>i18n.global.mergeLocaleMessage("en", { a: `See @:menu ${name}` })</script>'
+  ])('in a component: %s', content => {
+    expect(analyze(content, 'src/page.vue').keeps('menu', 'menu.home', 'other')).toEqual(['menu'])
+  })
+
+  test('in an `<i18n>` block without `lang`', () => {
+    const content = '<i18n>\nen:\n  a: other @:menu\n</i18n>'
+    const { keeps } = analyze(content, 'src/page.vue', { defaultSFCLang: 'yaml' })
+    expect(keeps('menu', 'other')).toEqual(['menu'])
   })
 })
 

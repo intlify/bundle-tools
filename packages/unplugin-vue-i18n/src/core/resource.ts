@@ -9,9 +9,16 @@ import { createFilter } from '@rollup/pluginutils'
 import createDebug from 'debug'
 import { promises as fs } from 'node:fs'
 import { dirname, normalize, parse as parsePath, relative, resolve } from 'pathe'
-import { glob } from 'tinyglobby'
 import { parse } from 'vue/compiler-sfc'
-import { checkVuePlugin, error, getVitePlugin, raiseError, resolveNamespace, warn } from '../utils'
+import {
+  checkVuePlugin,
+  error,
+  getVitePlugin,
+  raiseError,
+  resolveNamespace,
+  search,
+  warn
+} from '../utils'
 import { getVueCompiler, parseVueRequest } from '../vue'
 import {
   findLocales,
@@ -759,13 +766,7 @@ function compareResourcePaths(a: string, b: string): number {
 export async function findResources(include: string[], exclude?: string[]): Promise<string[]> {
   const resources = new Set<string>()
   for (const inc of include) {
-    const paths = await glob(inc, {
-      // tinyglobby 0.2.16 takes its default `cwd` on import
-      cwd: process.cwd(),
-      expandDirectories: false,
-      absolute: true,
-      ignore: exclude
-    })
+    const paths = await search(inc, exclude)
     for (const path of paths.sort(compareResourcePaths)) resources.add(path)
   }
   return [...resources]

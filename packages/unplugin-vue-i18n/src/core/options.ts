@@ -26,12 +26,18 @@ const getVueI18nAliasPath = (opts: { runtimeOnly: boolean; ssr: boolean; module:
  * pattern, such as `/app (1)`, an absolute pattern is made relative to it, as `createFilter()` and `tinyglobby` escape the
  * name of the current folder for those only
  */
-function normalizePattern(item: string): string {
+function normalizePattern(item: string): string[] {
   const pattern = normalize(item)
   const cwd = normalize(process.cwd())
-  if (!isAbsolute(pattern) || escapePath(cwd) === cwd) return pattern
+  if (!isAbsolute(pattern) || escapePath(cwd) === cwd) return [pattern]
+
+  const path = relative(cwd, pattern)
   // `createFilter()` does not resolve a pattern that starts with `**`
-  return relative(cwd, pattern).replace(/^\*\*/, './**')
+  if (path.includes('*')) return [path.replace(/^\*\*/, './**')]
+
+  // Without `*`, this can also be the path of a file, such as those that Nuxt i18n passes. As in other folders, match it as
+  // it is, too. The characters are not escaped with `\`, as `createFilter()` reads it as a slash
+  return [path, path.replace(/[()[\]{}?|+]/g, '[$&]')]
 }
 
 /**
@@ -55,9 +61,9 @@ export function resolveOptions(options: PluginOptions) {
     transformI18nBlock: undefined
   })
 
-  const include = res.include ? toArray(res.include).map(normalizePattern) : undefined
+  const include = res.include ? toArray(res.include).flatMap(normalizePattern) : undefined
 
-  const _exclude = res.exclude ? toArray(res.exclude).map(normalizePattern) : undefined
+  const _exclude = res.exclude ? toArray(res.exclude).flatMap(normalizePattern) : undefined
 
   const exclude = res.include ? _exclude : ['**/**']
 

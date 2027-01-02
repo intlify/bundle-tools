@@ -300,7 +300,7 @@ VueI18nPlugin({
 ```
 
 > [!NOTE]
-> Tree-shaking only runs in production builds. With Vite, this is a build with `NODE_ENV=production`, which `vite build` sets by default. With webpack, it is a build with a `mode` other than `development`. On a dev server and in all other builds, all keys are preserved.
+> Tree-shaking only runs in production builds. With Vite, this is a build with `NODE_ENV=production`, which `vite build` sets by default, and never the dev server. With webpack, it is every `mode` other than `development`, also on its dev server. Otherwise, all keys are preserved.
 
 > [!NOTE]
 > If no source files match `scanPatterns`, or a source file cannot be read, all keys are preserved, and the plugin warns about it.

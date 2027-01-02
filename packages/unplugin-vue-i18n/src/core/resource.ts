@@ -328,10 +328,11 @@ export function resourcePlugin(
         : undefined,
 
       // In watch mode, Rollup (Vite 6 and 7) takes the result of a module whose code has not changed from its cache.
-      // With `treeShaking`, the result also depends on the source files
+      // With `treeShaking`, the result also depends on the source files. For the other modules, give no answer, so
+      // that Rollup asks the plugins after this one
       shouldTransformCachedModule({ id }) {
         // a module in the cache has been transformed before, so the filter is there
-        return !!collector?.scan && !!_filter?.(id)
+        return collector?.scan && _filter?.(id) ? true : undefined
       },
 
       handleHotUpdate({ file, modules, server }) {

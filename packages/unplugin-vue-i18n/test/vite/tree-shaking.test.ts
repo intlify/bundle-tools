@@ -244,11 +244,25 @@ export * from './page.js'
       on: (name: 'event', listener: (event: Event) => void) => void
       close: () => unknown
     }
-    const watcher = (await BUILDS[process.env.TEST_VITE_TYPE || 'vite8']({
+    const type = process.env.TEST_VITE_TYPE || 'vite8'
+    // Rollup asks the plugins in their order about a module in its cache, until one of them answers. This one comes
+    // after the plugin, and before the one of Vue, which answers for all modules
+    const asked: string[] = []
+    const other = {
+      name: 'other',
+      shouldTransformCachedModule({ id }: { id: string }) {
+        asked.push(id)
+      }
+    }
+    const watcher = (await BUILDS[type]({
       root,
       configFile: false,
       logLevel: 'silent',
-      plugins: [vue(), vueI18n({ include: [join(root, 'src/locales/**')], treeShaking: true })],
+      plugins: [
+        other,
+        vue(),
+        vueI18n({ include: [join(root, 'src/locales/**')], treeShaking: true })
+      ],
       build: {
         minify: false,
         lib: { entry: 'src/main.js', formats: ['es'], fileName: 'main' },
@@ -289,6 +303,9 @@ export * from './page.js'
       expect(await built(before + 1)).toBe(true)
       expect(output()).toContain('FILE-BYE')
       expect(output()).toContain('BLOCK-BYE')
+      // The plugin only answers for its own modules. Rolldown (Vite 8) has no such cache, and asks no plugin
+      const isAsked = (file: string) => asked.some(id => id.endsWith(file))
+      expect([isAsked('src/main.js'), isAsked('en.json')]).toEqual([type !== 'vite8', false])
     } finally {
       await watcher.close()
     }
